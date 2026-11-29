@@ -15,6 +15,12 @@ WRITE_CLAIMS = {
     "đã khoá": "BLOCK_SEATS",
 }
 
+WARNING_MESSAGES = {
+    "UNVERIFIED_CLAIM": "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới.",
+    "UNVERIFIED_AMOUNT": "Giá chính xác xem trên thẻ.",
+}
+WARNING_TYPES = {message: code for code, message in WARNING_MESSAGES.items()}
+
 USER_AMOUNT = re.compile(
     r"(?<!\w)(?<!\d[.,])(?:"
     r"(?P<scaled>\d+(?:[.,]\d+)?)\s*(?P<unit>nghìn|ngàn|k|triệu|tr)\b"
@@ -52,13 +58,13 @@ def check_reply(text: str, evidence: Evidence) -> list[str]:
         claim in text.lower() and not any(op.startswith(operation) for op in evidence.succeeded_operations)
         for claim, operation in WRITE_CLAIMS.items()
     ):
-        warnings.append("Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới.")
+        warnings.append(WARNING_MESSAGES["UNVERIFIED_CLAIM"])
     amounts = re.findall(r"(?<!\w)(\d+(?:[., ]\d{3})*)\s*(?:VND|VNĐ|đồng|₫|đ\b)", text, re.I)
     if amounts:
         verified = {price * tickets for price in evidence.amounts for tickets in range(1, 21)}
         verified.update(_user_amounts(evidence.user_text))
         if any(int(re.sub(r"\D", "", amount)) not in verified for amount in amounts):
-            warnings.append("Giá chính xác xem trên thẻ.")
+            warnings.append(WARNING_MESSAGES["UNVERIFIED_AMOUNT"])
     return warnings
 
 

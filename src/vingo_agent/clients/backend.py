@@ -114,8 +114,9 @@ class BackendClient:
             try:
                 response = await self._request(
                     operation,
-                    spec.method,
+                    spec,
                     url,
+                    retry_count=attempt,
                     params=query,
                     json=body,
                     headers={
@@ -190,7 +191,7 @@ class BackendClient:
             headers["Idempotency-Key"] = str(idempotency_key)
         return await self._request(
             operation,
-            spec.method,
+            spec,
             self._settings.backend_url.rstrip("/") + spec.path.format(**safe_path),
             json=body,
             headers=headers,
@@ -198,13 +199,20 @@ class BackendClient:
             timeout=10,
         )
 
-    async def _request(self, operation, *args, **kwargs):
-        with span("backend.http", operation=operation) as trace:
+    async def _request(self, operation, spec, url, *, retry_count=0, **kwargs):
+        with span(
+            "backend.http",
+            kind="TOOL",
+            operation=operation,
+            retry_count=retry_count,
+            **{"http.method": spec.method, "http.route": spec.path},
+        ) as trace:
             try:
-                response = await self._http.request(*args, **kwargs)
+                response = await self._http.request(spec.method, url, **kwargs)
             except httpx.RequestError:
                 trace.set_attribute("outcome", "NETWORK_ERROR")
                 raise
+            trace.set_attribute("http.status_code", response.status_code)
             trace.set_attribute("outcome", str(response.status_code))
             if response.is_error:
                 trace.set_status(StatusCode.ERROR)

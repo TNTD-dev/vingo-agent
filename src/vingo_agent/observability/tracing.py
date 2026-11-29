@@ -15,7 +15,32 @@ from pydantic_ai.models.instrumented import InstrumentationSettings
 from vingo_agent.config import get_settings
 
 ALLOWED_ATTRIBUTES = frozenset(
-    {"turn_id", "action_id", "request_id", "role", "operation", "outcome", "error_code", "session.id"}
+    {
+        "turn_id",
+        "action_id",
+        "request_id",
+        "role",
+        "operation",
+        "outcome",
+        "error_code",
+        "session.id",
+        "openinference.span.kind",
+        "tool_calls",
+        "model_calls",
+        "fallback_used",
+        "history_messages",
+        "summary_used",
+        "context_tokens_est",
+        "compacted",
+        "tokens_before",
+        "tokens_after",
+        "http.method",
+        "http.route",
+        "http.status_code",
+        "retry_count",
+        "warnings",
+        "warning_types",
+    }
 )
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _provider = TracerProvider()
@@ -91,7 +116,8 @@ def configure_tracing():
 
 
 @contextmanager
-def span(name, **attrs):
+def span(name, *, kind="UNKNOWN", **attrs):
+    attrs["openinference.span.kind"] = kind if kind in ("CHAIN", "TOOL", "GUARDRAIL", "UNKNOWN") else "UNKNOWN"
     with _provider.get_tracer("vingo-agent").start_as_current_span(
         name,
         attributes={k: v for k, v in attrs.items() if k in ALLOWED_ATTRIBUTES},
