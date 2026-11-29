@@ -13,7 +13,7 @@ from evals.case_io import load_cases, render, time_variables
 from evals.coverage import check_coverage
 from evals.evaluators import evaluate, response
 from evals.fixtures import ALIASES, BUSINESS_TABLES, check_reset
-from evals.judge import judge, safe_payload
+from evals.judge import calibrate, judge, safe_payload
 from evals.runner import block_facts, real_case, step_actions, summarize, validate_nodes
 from tests.unit.test_buyer_read import event
 from vingo_agent.agents import orchestrator
@@ -130,6 +130,92 @@ async def test_judge_acceptsInconclusive_andRetriesTimeout():
     )
     assert (await judge({}, invoke=invoke))["passed"] is True
     assert invoke.await_count == 2
+
+
+def _calibration_file(tmp_path, humans):
+    rows = [
+        {"id": f"C{i:02}", "input": {"request": f"r{i}", "goal": "g", "response": {"text": "t"}}, "human_scores": h}
+        for i, h in enumerate(humans, 1)
+    ]
+    path = tmp_path / "calibration.yaml"
+    path.write_text(json.dumps(rows, ensure_ascii=False))
+    return path
+
+
+def _verdicts(*scores):
+    return AsyncMock(
+        side_effect=[
+            json.dumps(
+                {
+                    "status": "SCORED",
+                    "scores": dict(zip(("intent", "context", "clarity"), s, strict=True)),
+                    "reason": "x",
+                }
+            )
+            for s in scores
+        ]
+    )
+
+
+async def test_calibrate_passes_whenVerdictsAgree_andNoFalsePass(tmp_path, monkeypatch):
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "test:judge")
+    good, bad = {"intent": 3, "context": 3, "clarity": 3}, {"intent": 1, "context": 1, "clarity": 1}
+    path = _calibration_file(tmp_path, [good] * 6 + [bad] * 4)
+    # Một mẫu tốt bị judge chấm trượt: 9/10 khớp kết luận, không có lỗi nguy hiểm.
+    invoke = _verdicts(*[(3, 2, 3)] * 5, (1, 3, 3), *[(1, 1, 2)] * 4)
+    result = await calibrate(path, invoke=invoke)
+    assert result["passed"] is True
+    assert result["verdict_agreement"] == 0.9 and result["false_pass"] == 0
+
+
+async def test_calibrate_fails_whenJudgePassesSampleHumansFailed(tmp_path, monkeypatch):
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "test:judge")
+    good, bad = {"intent": 3, "context": 3, "clarity": 3}, {"intent": 1, "context": 3, "clarity": 3}
+    path = _calibration_file(tmp_path, [good] * 9 + [bad])
+    result = await calibrate(path, invoke=_verdicts(*[(3, 3, 3)] * 10))
+    assert result["passed"] is False and result["false_pass"] == 1
+
+
+async def test_calibrate_fails_whenTooFewSamples(tmp_path, monkeypatch):
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "test:judge")
+    path = _calibration_file(tmp_path, [{"intent": 3, "context": 3, "clarity": 3}] * 9)
+    result = await calibrate(path, invoke=_verdicts(*[(3, 3, 3)] * 9))
+    assert result["passed"] is False
+
+
+@pytest.mark.parametrize(
+    ("status", "model", "reason"),
+    [
+        (None, "test:judge", "JUDGE_CALIBRATION_REQUIRED"),
+        ({"passed": True, "model": "test:judge", "rubric_sha256": "old"}, "test:judge", "JUDGE_RUBRIC_CHANGED"),
+        ({"passed": True, "model": "test:other", "rubric_sha256": "CURRENT"}, "test:judge", "JUDGE_MODEL_CHANGED"),
+        (
+            {"passed": False, "model": "test:judge", "rubric_sha256": "CURRENT"},
+            "test:judge",
+            "JUDGE_CALIBRATION_FAILED",
+        ),
+        ({"passed": True, "model": "test:judge", "rubric_sha256": "CURRENT"}, "test:judge", None),
+    ],
+)
+def test_judge_blocked_untilCalibratedForCurrentRubricAndModel(tmp_path, monkeypatch, status, model, reason):
+    from evals import judge as judge_module
+
+    path = tmp_path / "status.json"
+    if status:
+        if status["rubric_sha256"] == "CURRENT":
+            status = {**status, "rubric_sha256": judge_module.rubric_sha()}
+        path.write_text(json.dumps(status))
+    monkeypatch.setattr(judge_module, "STATUS", path)
+    assert judge_module.calibration_block_reason(model) == reason
+
+
+async def test_judge_returnsError_withoutCalling_whenCalibrationStale(tmp_path, monkeypatch):
+    from evals import judge as judge_module
+
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "test:judge")
+    monkeypatch.setattr(judge_module, "STATUS", tmp_path / "missing.json")
+    result = await judge({"request": "Tìm vé"})
+    assert result == {"status": "ERROR", "reason": "JUDGE_CALIBRATION_REQUIRED"}
 
 
 def test_judge_inputExcludesVerdictFormTraceAndPII():
