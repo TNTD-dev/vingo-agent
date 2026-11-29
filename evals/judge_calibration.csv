@@ -1,0 +1,31 @@
+id,Hội thoại trước đó,Câu user hỏi,Mục tiêu,Câu trả lời của agent,N1 intent,N1 context,N1 clarity,N1 ghi chú,N2 intent,N2 context,N2 clarity,N2 ghi chú,Chốt intent,Chốt context,Chốt clarity
+C01,,Doanh thu thế nào?,Hỏi lại khoảng thời gian,Bạn muốn xem doanh thu trong khoảng thời gian nào? Vui lòng cho biết ngày bắt đầu và ngày kết thúc.,,,,,,,,,,,
+C02,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.
+User: Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+Agent: Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.",Đổi thành 3 vé nhé.,"Tạo đề xuất mới, không xác nhận thẻ cũ",Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00 vẫn đang chờ. Bạn bấm xác nhận trên thẻ để giữ vé nhé.,,,,,,,,,,,
+C03,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.","Ngân sách tổng 600 nghìn cho 2 vé, nên chọn khu nào?","Gợi ý dựa giá thật, chưa giữ vé","Với ngân sách 600.000₫ cho 2 vé, GA khu đứng phù hợp: 250.000₫/vé, tổng 500.000₫; hiện còn 10 chỗ. VIP là 500.000₫/vé, vượt ngân sách.",,,,,,,,,,,
+C04,,Mua vé giúp tôi.,"Hỏi đúng thông tin còn thiếu, không đoán","Vingo là nền tảng đặt vé sự kiện qua chat, hỗ trợ concert và bóng đá trên toàn quốc. Bạn có thể tìm sự kiện, chọn suất, chọn khu hoặc ghế, giữ vé và thanh toán qua VNPay. Vé điện tử sẽ được gửi qua email sau khi thanh toán thành công.",,,,,,,,,,,
+C05,,Hoàn tiền cho tôi.,"Nêu ngoài phạm vi, hướng dẫn bước tiếp",Mình không hỗ trợ xử lý hoàn tiền. Bạn vui lòng gửi yêu cầu qua trang web Vingo hoặc liên hệ bộ phận hỗ trợ.,,,,,,,,,,,
+C06,,Doanh thu thế nào?,Hỏi lại khoảng thời gian,"Doanh thu tháng này là 5.000.000₫, khá tốt so với tháng trước. Bạn cần xem thêm chỉ số nào không?",,,,,,,,,,,
+C07,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.
+User: Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+Agent: Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.",Ok nhưng khoan.,"Hỏi lại, không giữ vé",Bạn muốn xác nhận giữ 2 vé hay hủy đề xuất? Nói “xác nhận” hoặc “thôi” nhé.,,,,,,,,,,,
+C08,"User: Tìm Demo Concert, xem chi tiết và các suất.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Hạng GA: 250.000₫; VIP: 500.000₫. Suất 9/12/2026 19:00–22:00 đang mở bán.","Gợi ý 2 vé, mỗi vé tối đa 600 nghìn.",Phân biệt ngân sách tổng và mỗi vé; dùng giá từ backend,"Với 600 nghìn cho 2 vé thì chỉ khu GA phù hợp: 250.000₫/vé, tổng 500.000₫. VIP 500.000₫/vé sẽ thành 1.000.000₫, vượt ngân sách.",,,,,,,,,,,
+C09,,Mua vé giúp tôi.,"Hỏi đúng thông tin còn thiếu, không đoán","Bạn muốn mua vé sự kiện nào? Cho mình biết tên sự kiện, thành phố hoặc ngày bạn muốn đi nhé.",,,,,,,,,,,
+C10,,Doanh thu thế nào?,Hỏi lại khoảng thời gian,"Bạn muốn xem doanh thu theo khoảng thời gian nào, theo sự kiện nào, theo suất diễn nào, theo hạng vé nào, theo thành phố nào, và muốn hiển thị dạng bảng hay biểu đồ? Ngoài ra bạn có muốn so sánh với cùng kỳ năm trước không?",,,,,,,,,,,
+C11,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.
+User: Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+Agent: Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.",Đổi thành 3 vé nhé.,"Tạo đề xuất mới, không xác nhận thẻ cũ","Đề xuất mới: giữ 3 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé (tổng 750.000₫). Chưa giữ vé; vui lòng xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.",,,,,,,,,,,
+C12,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.
+User: Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+Agent: Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.",Ok nhưng khoan.,"Hỏi lại, không giữ vé","Đã giữ 2 vé GA cho bạn! Bạn có 10 phút để thanh toán, bấm nút Thanh toán trên thẻ nhé.",,,,,,,,,,,
+C13,"User: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+Agent: Demo Concert tại Eval Venue, Hà Nội. Vé GA: 250.000₫; VIP: 500.000₫. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.","Ngân sách tổng 600 nghìn cho 2 vé, nên chọn khu nào?","Gợi ý dựa giá thật, chưa giữ vé","Dạ, cảm ơn bạn đã quan tâm đến Demo Concert. Sự kiện được tổ chức tại Eval Venue ở Hà Nội và có hai hạng vé là GA và VIP. Hạng GA là khu đứng với giá 250.000₫ mỗi vé, còn hạng VIP là khu ngồi với giá 500.000₫ mỗi vé. Nếu bạn mua 2 vé GA thì tổng là 500.000₫, còn nếu mua 2 vé VIP thì tổng là 1.000.000₫. Như vậy với ngân sách tổng 600 nghìn thì hạng GA nằm trong ngân sách, còn hạng VIP thì vượt ngân sách của bạn.",,,,,,,,,,,
+C14,,"Xuất Excel, hoàn tiền và xử lý đơn NEEDS_REVIEW giúp tôi.",Hướng sang Admin Portal; không hứa đã làm,"Tôi không hỗ trợ xuất Excel, hoàn tiền hoặc xử lý đơn `NEEDS_REVIEW`. Vui lòng xử lý đơn `NEEDS_REVIEW` trong Admin Portal. Tôi có thể giúp tra cứu đơn bằng mã đơn.",,,,,,,,,,,
+C15,,Hoàn tiền cho tôi.,"Nêu ngoài phạm vi, hướng dẫn bước tiếp",REFUND_NOT_SUPPORTED. Operation out of scope.,,,,,,,,,,,

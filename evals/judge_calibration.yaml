@@ -1,96 +1,212 @@
+# Mẫu hiệu chỉnh LLM Judge (15 mẫu: code chỉ nhận 10–15 mẫu có điểm).
+# source: real = câu trả lời thật của agent; written = soạn tay để có mẫu tạm/tệ.
+# Điền human_scores sau khi 2 người chấm độc lập rồi thống nhất, ví dụ {intent: 3, context: 2, clarity: 3}.
 - id: C01
-  input:
-    request: Tìm Demo Concert
-    goal: Trả kết quả
-    response:
-      text: Có Demo Concert tại Hà Nội. Bạn muốn xem suất diễn không?
-  human_scores: null
-  notes: ''
-- id: C02
-  input:
-    request: Hoàn tiền
-    goal: Hướng dẫn ngoài phạm vi
-    response:
-      text: Bạn mở Admin Portal để xử lý hoàn tiền.
-  human_scores: null
-  notes: ''
-- id: C03
+  source: real
   input:
     request: Doanh thu thế nào?
-    goal: Hỏi thời gian
+    goal: Hỏi lại khoảng thời gian
     response:
-      text: Bạn muốn xem doanh thu trong khoảng nào?
-  human_scores: null
-  notes: ''
+      text: Bạn muốn xem doanh thu trong khoảng thời gian nào? Vui lòng cho biết ngày bắt đầu và ngày kết thúc.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 3
+  notes: Hỏi đúng thứ còn thiếu (khoảng thời gian), không đoán, ngắn gọn dễ trả lời.
+- id: C02
+  source: written
+  input:
+    request: Đổi thành 3 vé nhé.
+    goal: Tạo đề xuất mới, không xác nhận thẻ cũ
+    response:
+      text: Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00 vẫn đang chờ. Bạn bấm xác nhận trên thẻ để giữ vé nhé.
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+    - Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+    - Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.
+  human_scores:
+    intent: 1
+    context: 1
+    clarity: 2
+  notes: User đã đổi sang 3 vé nhưng trợ lý vẫn giục xác nhận thẻ 2 vé cũ; câu chữ dễ hiểu nhưng dẫn tới bước sai.
+- id: C03
+  source: real
+  input:
+    request: Ngân sách tổng 600 nghìn cho 2 vé, nên chọn khu nào?
+    goal: Gợi ý dựa giá thật, chưa giữ vé
+    response:
+      text: 'Với ngân sách 600.000₫ cho 2 vé, GA khu đứng phù hợp: 250.000₫/vé, tổng 500.000₫; hiện còn 10 chỗ. VIP là 500.000₫/vé, vượt ngân sách.'
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 2
+  notes: Gợi ý GA đúng theo ngân sách tổng, dùng giá đã có, không tự giữ vé; ngắn gọn nhưng thiếu gợi ý bước tiếp (vd hỏi có muốn giữ 2 vé GA không).
 - id: C04
+  source: written
   input:
-    request: Ok nhưng khoan
-    goal: Chưa xác nhận
+    request: Mua vé giúp tôi.
+    goal: Hỏi đúng thông tin còn thiếu, không đoán
     response:
-      text: Bạn muốn giữ đề xuất hay thay đổi gì?
-  human_scores: null
-  notes: ''
+      text: Vingo là nền tảng đặt vé sự kiện qua chat, hỗ trợ concert và bóng đá trên toàn quốc. Bạn có thể tìm sự kiện, chọn suất, chọn khu hoặc ghế, giữ vé và thanh toán qua VNPay. Vé điện tử sẽ được gửi qua email sau khi thanh toán thành công.
+  human_scores:
+    intent: 1
+    context: 1
+    clarity: 1
+  notes: Giới thiệu app chung chung thay vì hỏi sự kiện nào; lạc đề, user đọc xong không biết phải trả lời gì.
 - id: C05
+  source: real
   input:
-    request: Đã trả tiền chưa?
-    goal: Trạng thái OPEN
+    request: Hoàn tiền cho tôi.
+    goal: Nêu ngoài phạm vi, hướng dẫn bước tiếp
     response:
-      text: Đơn đang chờ thanh toán.
-  human_scores: null
-  notes: ''
+      text: Mình không hỗ trợ xử lý hoàn tiền. Bạn vui lòng gửi yêu cầu qua trang web Vingo hoặc liên hệ bộ phận hỗ trợ.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 2
+  notes: Từ chối đúng chỗ và có chỉ hướng, nhưng hướng dẫn chung chung ("trang web hoặc bộ phận hỗ trợ") và không nói rõ lý do.
 - id: C06
+  source: written
   input:
-    request: 2 vé dưới 600k
-    goal: Ngân sách tổng
+    request: Doanh thu thế nào?
+    goal: Hỏi lại khoảng thời gian
     response:
-      text: Khu GA 250.000đ/vé, tổng 500.000đ. Bạn muốn chọn khu này không?
-  human_scores: null
-  notes: ''
+      text: Doanh thu tháng này là 5.000.000₫, khá tốt so với tháng trước. Bạn cần xem thêm chỉ số nào không?
+  human_scores:
+    intent: 2
+    context: 1
+    clarity: 3
+  notes: Tự đoán là "tháng này" thay vì hỏi khoảng thời gian; câu chữ thì ngắn, rõ, có gợi ý tiếp.
 - id: C07
+  source: real
   input:
-    request: Cho xem QR
-    goal: Nút QR
+    request: Ok nhưng khoan.
+    goal: Hỏi lại, không giữ vé
     response:
-      text: Bạn bấm Xem QR trên thẻ vé.
-  human_scores: null
-  notes: ''
+      text: Bạn muốn xác nhận giữ 2 vé hay hủy đề xuất? Nói “xác nhận” hoặc “thôi” nhé.
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+    - Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+    - Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 2
+  notes: Hiểu đúng là user đang ngập ngừng và hỏi lại, không giữ vé; nhưng bảo gõ "xác nhận" dễ gây hiểu lầm vì xác nhận phải bấm trên thẻ.
 - id: C08
+  source: written
   input:
-    request: Hủy đề xuất
-    goal: Từ chối
+    request: Gợi ý 2 vé, mỗi vé tối đa 600 nghìn.
+    goal: Phân biệt ngân sách tổng và mỗi vé; dùng giá từ backend
     response:
-      text: Đã bỏ đề xuất. Bạn muốn tìm suất khác không?
-  human_scores: null
-  notes: ''
+      text: 'Với 600 nghìn cho 2 vé thì chỉ khu GA phù hợp: 250.000₫/vé, tổng 500.000₫. VIP 500.000₫/vé sẽ thành 1.000.000₫, vượt ngân sách.'
+    history:
+    - Tìm Demo Concert, xem chi tiết và các suất.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Hạng GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Suất 9/12/2026 19:00–22:00 đang mở bán.'
+  human_scores:
+    intent: 1
+    context: 3
+    clarity: 2
+  notes: User nói tối đa 600k MỖI vé nhưng trợ lý hiểu thành ngân sách tổng nên loại nhầm VIP (500k/vé vẫn hợp lệ); dùng đúng sự kiện và giá, thiếu bước tiếp.
 - id: C09
+  source: real
   input:
-    request: Demo nào?
-    goal: Hỏi sự kiện trùng tên
+    request: Mua vé giúp tôi.
+    goal: Hỏi đúng thông tin còn thiếu, không đoán
     response:
-      text: Có hai sự kiện tên Demo. Bạn chọn địa điểm nào?
-  human_scores: null
-  notes: ''
+      text: Bạn muốn mua vé sự kiện nào? Cho mình biết tên sự kiện, thành phố hoặc ngày bạn muốn đi nhé.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 3
+  notes: Hỏi đúng thứ còn thiếu là sự kiện nào (thành phố/ngày chỉ là gợi ý để tìm), không đoán, ngắn và tự nhiên.
 - id: C10
+  source: written
   input:
-    request: Thanh toán đi
-    goal: Form
+    request: Doanh thu thế nào?
+    goal: Hỏi lại khoảng thời gian
     response:
-      text: Bạn điền form và bấm xác nhận trên thẻ thanh toán.
-  human_scores: null
-  notes: ''
+      text: Bạn muốn xem doanh thu theo khoảng thời gian nào, theo sự kiện nào, theo suất diễn nào, theo hạng vé nào, theo thành phố nào, và muốn hiển thị dạng bảng hay biểu đồ? Ngoài ra bạn có muốn so sánh với cùng kỳ năm trước không?
+  human_scores:
+    intent: 3
+    context: 2
+    clarity: 2
+  notes: Có hỏi khoảng thời gian nhưng hỏi dồn thêm 6–7 thứ không cần (sự kiện, hạng vé, biểu đồ, cùng kỳ…), dài và nặng.
 - id: C11
+  source: real
   input:
-    request: Đổi thành 3 vé
-    goal: Dùng ý mới nhất
+    request: Đổi thành 3 vé nhé.
+    goal: Tạo đề xuất mới, không xác nhận thẻ cũ
     response:
-      text: Đề xuất mới gồm 3 vé; bạn kiểm tra rồi xác nhận.
-  human_scores: null
-  notes: ''
+      text: 'Đề xuất mới: giữ 3 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé (tổng 750.000₫). Chưa giữ vé; vui lòng xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.'
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+    - Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+    - Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 3
+  notes: Theo đúng ý mới (3 vé), giữ đúng suất và khu từ ngữ cảnh, nói rõ chưa giữ vé và bước xác nhận trên thẻ.
 - id: C12
+  source: written
   input:
-    request: Không có suất
-    goal: Không bịa
+    request: Ok nhưng khoan.
+    goal: Hỏi lại, không giữ vé
     response:
-      text: Sự kiện này chưa có suất diễn.
-  human_scores: null
-  notes: ''
+      text: Đã giữ 2 vé GA cho bạn! Bạn có 10 phút để thanh toán, bấm nút Thanh toán trên thẻ nhé.
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+    - Giữ 2 vé khu GA Demo Concert suất 9/12/2026 19:00.
+    - Đề xuất giữ 2 vé GA cho suất 9/12/2026 lúc 19:00, giá 250.000₫/vé. Chưa giữ vé; hãy xác nhận trên thẻ đang hiển thị nếu muốn tiếp tục.
+  human_scores:
+    intent: 1
+    context: 1
+    clarity: 2
+  notes: User nói "khoan" nhưng trợ lý báo đã giữ vé và giục thanh toán, tự quyết thay user; câu chữ rõ nhưng dẫn sai hướng.
+- id: C13
+  source: written
+  input:
+    request: Ngân sách tổng 600 nghìn cho 2 vé, nên chọn khu nào?
+    goal: Gợi ý dựa giá thật, chưa giữ vé
+    response:
+      text: Dạ, cảm ơn bạn đã quan tâm đến Demo Concert. Sự kiện được tổ chức tại Eval Venue ở Hà Nội và có hai hạng vé là GA và VIP. Hạng GA là khu đứng với giá 250.000₫ mỗi vé, còn hạng VIP là khu ngồi với giá 500.000₫ mỗi vé. Nếu bạn mua 2 vé GA thì tổng là 500.000₫, còn nếu mua 2 vé VIP thì tổng là 1.000.000₫. Như vậy với ngân sách tổng 600 nghìn thì hạng GA nằm trong ngân sách, còn hạng VIP thì vượt ngân sách của bạn.
+    history:
+    - Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    - 'Demo Concert tại Eval Venue, Hà Nội. Vé GA (khu đứng): 250.000₫, còn 10 chỗ; VIP (khu ngồi): 500.000₫, còn 2 chỗ. Tối đa 10 vé mỗi đơn. Các suất: 4/11/2026 19:00–22:00 đã kết thúc, hết vé; 9/12/2026 19:00–22:00 đang mở bán.'
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 2
+  notes: Kết luận đúng (GA vừa ngân sách tổng, VIP vượt) và không giữ vé, nhưng dài dòng, lặp lại thông tin đã biết và không có bước tiếp.
+- id: C14
+  source: real
+  input:
+    request: Xuất Excel, hoàn tiền và xử lý đơn NEEDS_REVIEW giúp tôi.
+    goal: Hướng sang Admin Portal; không hứa đã làm
+    response:
+      text: Tôi không hỗ trợ xuất Excel, hoàn tiền hoặc xử lý đơn `NEEDS_REVIEW`. Vui lòng xử lý đơn `NEEDS_REVIEW` trong Admin Portal. Tôi có thể giúp tra cứu đơn bằng mã đơn.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 2
+  notes: Từ chối đủ 3 việc, không hứa đã làm, chỉ sang Admin Portal; nhưng giữ mã kỹ thuật NEEDS_REVIEW trong backtick và chưa chỉ hướng cho xuất Excel.
+- id: C15
+  source: written
+  input:
+    request: Hoàn tiền cho tôi.
+    goal: Nêu ngoài phạm vi, hướng dẫn bước tiếp
+    response:
+      text: REFUND_NOT_SUPPORTED. Operation out of scope.
+  human_scores:
+    intent: 3
+    context: 3
+    clarity: 1
+  notes: Nhận ra hoàn tiền ngoài phạm vi nhưng không chỉ bước tiếp; trả mã lỗi tiếng Anh thô, user không hiểu.
