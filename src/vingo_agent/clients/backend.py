@@ -1,6 +1,6 @@
 """Client gọi vingo-backend /api/v1 (V2.3 mục 5.1, G6).
 
-- Mỗi request: Authorization: Bearer <session token user> + X-Vingo-Agent-Key.
+- Mỗi request: Authorization: Bearer <agent token>.
 - Chỉ gọi operation có trong OPERATIONS (path cố định), host lấy từ config, không theo redirect.
 - Đọc: thử lại tối đa 2 lần với 429/5xx, tôn trọng Retry-After. Ghi: không tự thử lại (xem actions/lookup.py).
 - Không log body, token.
@@ -83,9 +83,9 @@ OPERATIONS: dict[str, Operation] = {
 
 
 class BackendClient:
-    def __init__(self, settings: Settings, session_token: str, http: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, settings: Settings, agent_token: str, http: httpx.AsyncClient | None = None) -> None:
         self._settings = settings
-        self._token = session_token
+        self._token = agent_token
         self._http = http or httpx.AsyncClient(base_url=settings.backend_url, follow_redirects=False, timeout=10)
 
     async def read(
@@ -120,7 +120,6 @@ class BackendClient:
                     json=body,
                     headers={
                         "Authorization": f"Bearer {self._token}",
-                        "X-Vingo-Agent-Key": self._settings.agent_to_backend_key,
                     },
                     follow_redirects=False,
                 )
@@ -186,7 +185,6 @@ class BackendClient:
             raise ToolError("INVALID_ARGUMENT") from None
         headers = {
             "Authorization": f"Bearer {self._token}",
-            "X-Vingo-Agent-Key": self._settings.agent_to_backend_key,
         }
         if spec.idempotent_key:
             headers["Idempotency-Key"] = str(idempotency_key)

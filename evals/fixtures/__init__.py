@@ -98,6 +98,7 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
     check_reset(backend_url, backend_db, agent_db)
     variables = time_variables(t0)
     ids = ALIASES
+    session_ids = {}
     sessions = {actor: secrets.token_urlsafe(32) for actor in ("B1", "B2", "A1")}
     conn = await connect(backend_db)
     try:
@@ -122,8 +123,8 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
                     "ADMIN" if actor == "A1" else "BUYER",
                     _ADMIN_PASSWORD_HASH if actor == "A1" else None,
                 )
-                await conn.execute(
-                    "INSERT INTO login_session(user_id,token_hash,expires_at) VALUES($1,$2,$3)",
+                session_ids[actor] = await conn.fetchval(
+                    "INSERT INTO login_session(user_id,token_hash,expires_at) VALUES($1,$2,$3) RETURNING id",
                     ids[actor],
                     hashlib.sha256(sessions[actor].encode()).hexdigest(),
                     t0 + timedelta(days=2),
@@ -297,7 +298,7 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
         await agent.execute("TRUNCATE agent.conversation CASCADE")
     finally:
         await agent.close()
-    return {"aliases": dict(ids), "sessions": sessions, "time": variables}
+    return {"aliases": dict(ids), "sessions": sessions, "session_ids": session_ids, "time": variables}
 
 
 async def apply_variant(conn, variant, t0):

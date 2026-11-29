@@ -268,7 +268,7 @@ async def run_turn(*, conversation_id, request, principal):
                                 history.append(
                                     ModelRequest(parts=[UserPromptPart(json.dumps({"selection": valid, "type": kind}))])
                                 )
-                        async with aclosing(BackendClient(settings, principal.session_token)) as backend:
+                        async with aclosing(BackendClient(settings, principal.agent_token)) as backend:
                             deps = TurnDeps(principal, conversation_id, turn_id, backend, visible_action=visible_action)
                             history_count = len(history)
                             async with agent.iter(

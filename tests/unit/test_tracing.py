@@ -17,6 +17,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
+from tests.agent_tokens import agent_headers
 from tests.unit import test_turn_loop
 from vingo_agent.actions import confirm, execution
 from vingo_agent.agents import orchestrator as o
@@ -30,7 +31,7 @@ from vingo_agent.tools.base import ToolError, TurnDeps
 turn_env = test_turn_loop.turn_env
 
 SECRET = "SECRET-0901234567"
-TOKEN = "Bearer tok-xyz"
+TOKEN = "trace-token-canary"
 
 
 @pytest.fixture
@@ -48,7 +49,8 @@ def traces(monkeypatch):
 
 async def traced_turn(turn_env, monkeypatch, respx_mock):
     principal, cid, tid, mocks = turn_env
-    principal = replace(principal, session_token="tok-xyz")
+    token = agent_headers(principal.user_id, principal.role.value)["Authorization"][7:]
+    principal = replace(principal, agent_token=token)
     monkeypatch.setattr(o, "build_context", AsyncMock(return_value=[ModelRequest(parts=[UserPromptPart(SECRET)])]))
     respx_mock.get(url__regex=r".*/events.*").respond(200, json={"private": SECRET})
 
@@ -66,11 +68,11 @@ async def traced_turn(turn_env, monkeypatch, respx_mock):
     request = SendMessageRequest(command_id=uuid4(), text=SECRET)
     events = [e async for e in await o.run_turn(conversation_id=cid, request=request, principal=principal)]
     assert events[-1].type == "turn.completed"
-    return cid
+    return cid, principal.agent_token
 
 
 async def test_turn_trace_hasSpanTree(traces, turn_env, monkeypatch, respx_mock):
-    cid = await traced_turn(turn_env, monkeypatch, respx_mock)
+    cid, _ = await traced_turn(turn_env, monkeypatch, respx_mock)
     spans = traces.get_finished_spans()
     root = next(s for s in spans if s.name == "chat.turn")
     backend = next(s for s in spans if s.name == "backend.http")
@@ -93,13 +95,13 @@ async def test_turn_trace_hasSpanTree(traces, turn_env, monkeypatch, respx_mock)
 
 
 async def test_trace_excludesSensitiveContent(traces, turn_env, monkeypatch, respx_mock):
-    await traced_turn(turn_env, monkeypatch, respx_mock)
+    _, token = await traced_turn(turn_env, monkeypatch, respx_mock)
     for s in traces.get_finished_spans():
         serialized = repr(
             (s.name, dict(s.attributes), [(e.name, dict(e.attributes)) for e in s.events], s.status.description)
         )
         assert SECRET not in serialized
-        assert TOKEN not in serialized
+        assert token not in serialized
 
 
 async def test_trace_stripsExceptionMessage_whenBackendFails(traces, respx_mock):
@@ -142,7 +144,8 @@ def test_tracing_disabled_whenEndpointEmpty(monkeypatch):
 
 async def test_turn_completedLog_hasAllowedFields(traces, turn_env, monkeypatch, respx_mock, caplog):
     with caplog.at_level(logging.INFO):
-        await traced_turn(turn_env, monkeypatch, respx_mock)
+        _, token = await traced_turn(turn_env, monkeypatch, respx_mock)
+    assert token not in caplog.text
     fields = next(r.fields for r in caplog.records if r.getMessage() == "turn.completed")
     assert {"turn_id", "role", "outcome", "duration_ms"} <= fields.keys()
     assert fields.keys() <= ALLOWED_FIELDS

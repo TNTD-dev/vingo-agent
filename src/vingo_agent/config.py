@@ -13,9 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://vingo_agent:vingo_agent@localhost:5432/vingo"
     backend_url: str = "http://localhost:8080/api/v1"
 
-    # Backend → agent: header X-Agent-Service-Key. Agent → backend: header X-Vingo-Agent-Key.
-    agent_service_key: str = ""
-    agent_to_backend_key: str = ""
+    agent_token_secret: str = ""
 
     # Chuỗi model PydanticAI, ví dụ "openai:<model>". Bắt buộc tool calling + streaming + tiếng Việt.
     # API key đọc theo biến môi trường chuẩn của từng provider (OPENAI_API_KEY, DEEPSEEK_API_KEY...).

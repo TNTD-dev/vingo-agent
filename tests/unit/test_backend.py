@@ -22,13 +22,12 @@ async def test_read_retriesTwice_withAuth(monkeypatch):
             httpx.Response(200, json={"items": []}),
         ]
     )
-    client = BackendClient(Settings(backend_url="http://backend/api/v1", agent_to_backend_key="key"), "session")
+    client = BackendClient(Settings(backend_url="http://backend/api/v1"), "session")
     try:
         assert await client.read("searchEvents") == {"items": []}
         assert route.call_count == 3
         assert sleep.call_args_list[0].args == (2.0,)
         assert route.calls[0].request.headers["Authorization"] == "Bearer session"
-        assert route.calls[0].request.headers["X-Vingo-Agent-Key"] == "key"
     finally:
         await client.aclose()
 
@@ -113,7 +112,7 @@ async def test_write_sendsOnceWithAuthAndKey(status):
     showtime = uuid4()
     key = uuid4()
     route = respx.post(f"http://backend/showtimes/{showtime}/holds").respond(status, json={"code": "SEAT_TAKEN"})
-    client = BackendClient(Settings(backend_url="http://backend", agent_to_backend_key="agent-key"), "session")
+    client = BackendClient(Settings(backend_url="http://backend"), "session")
     try:
         response = await client.write(
             "holdSeats", path={"showtime_id": showtime}, body={"quantity": 1}, idempotency_key=key
@@ -123,7 +122,6 @@ async def test_write_sendsOnceWithAuthAndKey(status):
         request = route.calls[0].request
         assert request.headers["Idempotency-Key"] == str(key)
         assert request.headers["Authorization"] == "Bearer session"
-        assert request.headers["X-Vingo-Agent-Key"] == "agent-key"
         assert request.extensions["timeout"]["read"] == 10
     finally:
         await client.aclose()

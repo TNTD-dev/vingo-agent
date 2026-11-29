@@ -79,7 +79,7 @@ def ctx():
 @respx.mock
 async def test_metric_usesBackendValueAndMetadata_withExactQueryAndAuth(ctx, metric, value):
     route = respx.get("http://backend/api/v1/admin/reports/metrics").respond(200, json=metric_result(metric, value))
-    client = BackendClient(Settings(backend_url="http://backend/api/v1", agent_to_backend_key="agent-key"), "session")
+    client = BackendClient(Settings(backend_url="http://backend/api/v1"), "session")
     ctx.deps.backend = client
     try:
         result = await query_metric(ctx, metric, START, END)
@@ -98,7 +98,6 @@ async def test_metric_usesBackendValueAndMetadata_withExactQueryAndAuth(ctx, met
     request = route.calls[0].request
     assert dict(request.url.params) == {**WINDOW, "metric": metric, "group_by": "none"}
     assert request.headers["Authorization"] == "Bearer session"
-    assert request.headers["X-Vingo-Agent-Key"] == "agent-key"
     ctx.deps.backend = AsyncMock()
 
 
@@ -428,7 +427,7 @@ async def test_reporting_turn_usesRealRegistryProjectionAndSse_withoutDatabaseOr
         raw.pop("computed_at")
     path = "/admin/dashboard" if name == "get_admin_dashboard" else "/admin/reports/metrics"
     route = respx.get("http://backend/api/v1" + path).respond(200, json=raw)
-    client = BackendClient(Settings(backend_url="http://backend/api/v1"), principal.session_token)
+    client = BackendClient(Settings(backend_url="http://backend/api/v1"), principal.agent_token)
     monkeypatch.setattr(o, "BackendClient", lambda *args: client)
 
     async def respond(messages, info):

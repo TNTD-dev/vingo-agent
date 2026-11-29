@@ -81,9 +81,7 @@ def ctx(monkeypatch):
 @respx.mock
 async def test_A15_orders_exactQueryThroughClient_doesNotEchoContact(ctx):
     route = respx.get("http://backend/api/v1/admin/orders").respond(200, json=page(order(), cursor="next123"))
-    ctx.deps.backend = BackendClient(
-        Settings(backend_url="http://backend/api/v1", agent_to_backend_key="key"), "session"
-    )
+    ctx.deps.backend = BackendClient(Settings(backend_url="http://backend/api/v1"), "session")
     try:
         result = await ops.admin_list_orders(ctx, q="  ORDER123  ")
     finally:
@@ -93,7 +91,6 @@ async def test_A15_orders_exactQueryThroughClient_doesNotEchoContact(ctx):
     request = route.calls[0].request
     assert dict(request.url.params) == {"q": "ORDER123", "limit": "10"}
     assert request.headers["Authorization"] == "Bearer session"
-    assert request.headers["X-Vingo-Agent-Key"] == "key"
     block = build_block("adminListOrders", result["data"], role="ADMIN")
     assert block.kind == "ORDERS"
 

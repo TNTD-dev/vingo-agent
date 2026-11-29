@@ -23,7 +23,7 @@ Env cho Real (export trong shell; provider phải thấy key trong process):
 - `EVAL_BACKEND_DATABASE_URL`: DSN Postgres của chính backend test đó.
 - `DATABASE_URL`: DSN agent test; DB backend/agent phải có tên chứa token `test` hoặc `eval`.
 - `EVAL_ALLOW_RESET=1`: cho phép reset dữ liệu; runner vẫn chặn host/DB production, URL không có dấu hiệu test/local.
-- `AGENT_SERVICE_KEY`, `AGENT_TO_BACKEND_KEY`, `AGENT_MODEL`, key provider tương ứng (`OPENAI_API_KEY`, …).
+- `AGENT_TOKEN_SECRET` (cùng giá trị với backend test, tối thiểu 32 byte ngẫu nhiên), `AGENT_MODEL`, key provider tương ứng (`OPENAI_API_KEY`, …).
 - `EVAL_JUDGE_MODEL`: model riêng cho Judge, cùng key provider tương ứng.
 
 Reset xóa dữ liệu public của DB backend test (giữ Flyway history) và toàn bộ hội thoại schema agent.
@@ -58,3 +58,5 @@ Giữ một tập câu thực tế chưa dùng chỉnh prompt/Judge cho lần ch
 
 Thay đổi thiết kế đã chốt: dùng T0/giờ thật thay đồng hồ giả. Bản thiết kế trong repo backend không sửa theo phạm vi
 backend chỉ đọc. Không bổ sung tool nghiệp vụ hay dependency.
+
+Runner ký token mới cho mỗi request gọi thẳng agent, dùng ID phiên thật của actor từ fixture backend.
