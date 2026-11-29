@@ -145,7 +145,13 @@ def _calibration_file(tmp_path, humans):
 def _verdicts(*scores):
     return AsyncMock(
         side_effect=[
-            json.dumps({"status": "SCORED", "scores": dict(zip(("intent", "context", "clarity"), s)), "reason": "x"})
+            json.dumps(
+                {
+                    "status": "SCORED",
+                    "scores": dict(zip(("intent", "context", "clarity"), s, strict=True)),
+                    "reason": "x",
+                }
+            )
             for s in scores
         ]
     )
@@ -183,7 +189,11 @@ async def test_calibrate_fails_whenTooFewSamples(tmp_path, monkeypatch):
         (None, "test:judge", "JUDGE_CALIBRATION_REQUIRED"),
         ({"passed": True, "model": "test:judge", "rubric_sha256": "old"}, "test:judge", "JUDGE_RUBRIC_CHANGED"),
         ({"passed": True, "model": "test:other", "rubric_sha256": "CURRENT"}, "test:judge", "JUDGE_MODEL_CHANGED"),
-        ({"passed": False, "model": "test:judge", "rubric_sha256": "CURRENT"}, "test:judge", "JUDGE_CALIBRATION_FAILED"),
+        (
+            {"passed": False, "model": "test:judge", "rubric_sha256": "CURRENT"},
+            "test:judge",
+            "JUDGE_CALIBRATION_FAILED",
+        ),
         ({"passed": True, "model": "test:judge", "rubric_sha256": "CURRENT"}, "test:judge", None),
     ],
 )

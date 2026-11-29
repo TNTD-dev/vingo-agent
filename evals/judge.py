@@ -176,7 +176,12 @@ async def calibrate(path: Path, *, invoke=None) -> dict:
     agreement = sum(c["verdict_agrees"] for c in scored) / n if n else 0.0
     false_pass = sum(c["false_pass"] for c in scored)
     errors = n - len(scored)
-    passed = MIN_SAMPLES <= n <= MAX_SAMPLES and errors == 0 and agreement >= MIN_VERDICT_AGREEMENT and false_pass <= MAX_FALSE_PASS
+    passed = (
+        MIN_SAMPLES <= n <= MAX_SAMPLES
+        and errors == 0
+        and agreement >= MIN_VERDICT_AGREEMENT
+        and false_pass <= MAX_FALSE_PASS
+    )
     return {
         "passed": passed,
         "model": os.environ.get("EVAL_JUDGE_MODEL"),
