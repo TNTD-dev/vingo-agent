@@ -30,7 +30,7 @@ PRIVATE = {"svg": "raw-svg", "buyer_email": "private@example.invalid", "qr_token
 
 @pytest.fixture
 async def admin(monkeypatch):
-    settings = Settings(_env_file=None, backend_url=URL, agent_to_backend_key="agent-key")
+    settings = Settings(_env_file=None, backend_url=URL)
     client = BackendClient(settings, "admin-session")
     deps = TurnDeps(Principal(uuid4(), Role.ADMIN, "admin-session"), uuid4(), uuid4(), client)
     refs = set()
@@ -57,7 +57,6 @@ async def call_tool(ctx, name, **args):
 def assert_read(route, **params):
     request = route.calls.last.request
     assert request.headers["Authorization"] == "Bearer admin-session"
-    assert request.headers["X-Vingo-Agent-Key"] == "agent-key"
     assert dict(request.url.params) == {key: str(value) for key, value in params.items()}
 
 

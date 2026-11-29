@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from tests.agent_tokens import agent_headers
 from vingo_agent.actions import confirm as decisions
 from vingo_agent.actions import execution as runner
 from vingo_agent.actions import lookup, proposals, registry
@@ -280,12 +281,7 @@ async def test_routesConfirmSSEAndRejectAndHistoryLookup(setup_action, monkeypat
     client_backend = backend()
     client_backend.aclose = AsyncMock()
     monkeypatch.setattr("vingo_agent.clients.backend.BackendClient", lambda *args: client_backend)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer current-token",
-    }
+    headers = agent_headers(principal.user_id, "ADMIN")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
         response = await client.post(
             f"/internal/v1/actions/{action[0]}/confirm",
@@ -389,16 +385,11 @@ async def test_readLookup_usesCurrentUserToken_andDoesNotWrite(setup_action, mon
         return current
 
     monkeypatch.setattr("vingo_agent.api.routes.BackendClient", make_client)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer new-session",
-    }
+    headers = agent_headers(principal.user_id, "ADMIN")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
         response = await client.get(f"/internal/v1/conversations/{cid}", headers=headers)
     assert response.status_code == 200
-    constructor.assert_called_once_with("new-session")
+    constructor.assert_called_once_with(headers["Authorization"][7:])
     current.write.assert_not_awaited()
     assert response.json()["messages"][-1]["content"]["blocks"][0]["status"] == "SUCCEEDED"
 
@@ -438,12 +429,7 @@ async def test_T10_httpConcurrentSameCommand_replaysOneExecution(setup_action, m
 
     client_backend.write.side_effect = send
     monkeypatch.setattr("vingo_agent.clients.backend.BackendClient", lambda *args: client_backend)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer current-token",
-    }
+    headers = agent_headers(principal.user_id, "ADMIN")
     body = {"command_id": str(uuid4()), "version": 1}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
         first = asyncio.create_task(
@@ -479,12 +465,7 @@ async def test_httpRetry_recoversTurnAfterProcessDiesFollowingExecution(setup_ac
         return await original(*args, **kwargs)
 
     monkeypatch.setattr(repo, "transition_turn", interrupted)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer current-token",
-    }
+    headers = agent_headers(principal.user_id, "ADMIN")
     body = {"command_id": str(uuid4()), "version": 1}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False), base_url="http://agent"
@@ -559,12 +540,7 @@ async def test_buttonRefusal_isSseTurnFailed_notHttpError(setup_action, monkeypa
     client_backend = backend()
     client_backend.aclose = AsyncMock()
     monkeypatch.setattr("vingo_agent.clients.backend.BackendClient", lambda *args: client_backend)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer current-token",
-    }
+    headers = agent_headers(principal.user_id, "ADMIN")
     body = {"command_id": str(uuid4()), "version": 1}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
         for _ in range(2):  # lần hai là replay cùng command_id

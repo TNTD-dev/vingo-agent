@@ -391,10 +391,10 @@ Mọi tool đều được code và test. Tool chưa READY nằm trong `AGENT_DI
 | Chặng | Cách |
 |---|---|
 | Web → backend | Phiên đăng nhập như mọi API |
-| Backend `chat` → agent | `X-Agent-Service-Key` (so constant-time) + `X-Vingo-User-Id`, `X-Vingo-Role` dựng từ phiên (bỏ mọi header `X-Vingo-*` từ trình duyệt) + `Authorization: Bearer <session token của user>` |
-| Agent → backend | `Authorization: Bearer <session token của user>` + `X-Vingo-Agent-Key`; backend ghi `audit_log.via_agent=true` |
+| Backend `chat` → agent | `Authorization: Bearer <agent token>` do backend ký từ user, role và ID phiên gốc |
+| Agent → backend | `Authorization: Bearer <agent token>` chuyển tiếp nguyên giá trị. Backend đối chiếu phiên gốc và ghi `audit_log.via_agent=true` |
 
-Agent không lưu session token; chỉ dùng trong request đang xử lý. Backend kiểm quyền độc lập mọi lần gọi. Role lạ → từ chối.
+Agent token là JWT HS256 có `iss=vingo-backend`, `aud=vingo-agent`, `sub`, `role`, `sid`, `iat`, `exp`. Backend ký cho từng request chat. Hạn 300 giây, dung sai đồng hồ 30 giây. Hai dịch vụ kiểm chữ ký constant-time với cùng `AGENT_TOKEN_SECRET` (tối thiểu 32 byte ngẫu nhiên). Agent chỉ giữ token trong bộ nhớ trong lúc xử lý request. Backend kiểm quyền độc lập mỗi lần gọi và từ chối agent token trên các endpoint xác thực, quản lý phiên và chat. Agent token chỉ được nhận từ Bearer header.
 
 ### 5.2 Phân quyền
 
@@ -418,7 +418,7 @@ Agent không lưu session token; chỉ dùng trong request đang xử lý. Backe
 
 | ID | Ở đâu | Kiểm | Vi phạm |
 |---|---|---|---|
-| G1 Auth | `api/auth.py`, `orchestrator.authorize` | Service key (constant-time), user, role hợp lệ; user là chủ hội thoại; role hội thoại khớp role phiên | 401/403/404, không gọi model |
+| G1 Auth | `api/auth.py`, `orchestrator.authorize` | Kiểm chữ ký HS256, hạn, issuer, audience và role. User phải là chủ hội thoại và role hội thoại phải khớp token. | 401/403/404, không gọi model |
 | G2 Input | `guardrails/input.py` | Rỗng, ký tự điều khiển (trừ `\n`, `\t`) → 400 `VALIDATION_ERROR`; > 4.000 ký tự → 413 `PAYLOAD_TOO_LARGE`. Giữ nguyên Unicode tiếng Việt | Từ chối, không lưu, không gọi model |
 | G3 Che dữ liệu | `guardrails/input.py` | Bearer/JWT, OTP (6 số đi kèm "OTP"/"mã"), số thẻ (Luhn), URL có chữ ký. Che thêm SĐT Việt Nam và email cho Buyer và Admin để không tới provider model, bảng `message`, log, trace; không che giá/mã đơn/mã vé | Thay `[đã ẩn]` trước khi lưu, gửi model (cả lần gọi tóm tắt) và log |
 | G4 Schema tool | Chữ ký tool, PydanticAI strict | Đúng kiểu (không ép `"1"`→1, bool thay int), bắt buộc, enum, khoảng giá trị, cấm field lạ (`user_id`, `role`, giá, URL…), danh sách ID không trùng | `INVALID_ARGUMENT`, không gọi HTTP |
@@ -933,7 +933,7 @@ vingo-agent/
 │   ├── api/
 │   │   ├── app.py               # FastAPI, /health
 │   │   ├── routes.py            # 6 route mục 7.1
-│   │   ├── auth.py              # G1: service key + danh tính từ backend
+│   │   ├── auth.py              # G1: xác thực agent token do backend ký
 │   │   └── sse.py               # sự kiện SSE mục 3.3
 │   ├── agents/
 │   │   ├── registry.py          # tool theo role, bỏ tool bị tắt
@@ -964,7 +964,7 @@ vingo-agent/
 | # | Việc | Ở đâu |
 |---|---|---|
 | 1 | Contract `/api/v1/chat/*` (mục 7.1) + mã `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING` + proxy SSE | backend `chat`, `vingo-openapi.yaml` |
-| 2 | Nhận `X-Vingo-Agent-Key`, ghi `audit_log.via_agent` | backend `shared.security` |
+| 2 | Xác thực agent token và phiên gốc, ghi `audit_log.via_agent` | backend `shared.security` |
 | 3 | Web: client SSE, render block mục 3.3, form trên ConfirmAction, nút QR | `vingo-web` |
 | 4 | (Không bắt buộc cho MVP) Idempotency-Key cho `createEvent`, `createShowtime`, `createVenue`, `addSkuPrice`, `cancelOrder`, resend để bỏ được các dòng `UNKNOWN` trong bảng tra | backend |
 | 5 | `PUT /admin/events/{id}/visibility` (`visible`, `reason`) vào contract | backend `catalog` |

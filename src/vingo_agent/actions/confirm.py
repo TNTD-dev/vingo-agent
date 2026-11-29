@@ -148,7 +148,7 @@ async def _confirm(
         from vingo_agent.clients.backend import BackendClient
 
         owned = backend is None
-        backend = backend or BackendClient(get_settings(), principal.session_token)
+        backend = backend or BackendClient(get_settings(), principal.agent_token)
         try:
             outcome = await runner.run(action_id, backend=backend, buyer=buyer)
         finally:

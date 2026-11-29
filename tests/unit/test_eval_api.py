@@ -7,6 +7,7 @@ import httpx
 import pytest
 from pydantic_ai.models.function import FunctionModel
 
+from tests.agent_tokens import agent_headers
 from vingo_agent.agents import orchestrator
 from vingo_agent.agents.registry import tools_for
 from vingo_agent.api.app import create_app
@@ -25,12 +26,7 @@ async def test_selection_ignoresUnknownRef_andWarns(turn_env, monkeypatch):
     unknown = uuid4()
     monkeypatch.setattr(orchestrator, "build_model", lambda *a: FunctionModel(stream_function=respond))
     monkeypatch.setattr(orchestrator.repo, "has_ref", AsyncMock(return_value=False))
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(principal.user_id),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer eval-session",
-    }
+    headers = agent_headers(principal.user_id, "BUYER")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
         response = await client.post(
             f"/internal/v1/conversations/{cid}/messages",

@@ -238,6 +238,7 @@ async def test_runner_callsAsgi_withFunctionModelAndFakeBackend(turn_env, monkey
         return {
             "aliases": {**ALIASES, "B1": str(principal.user_id)},
             "sessions": {"B1": "eval-token"},
+            "session_ids": {"B1": str(uuid4())},
             "time": time_variables(datetime.now().astimezone()),
         }
 

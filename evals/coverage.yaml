@@ -531,7 +531,8 @@ guardrails:
     allow:
     - tests/unit/test_api.py::test_createConversation_returns201_withAuthenticatedOwner
     deny:
-    - tests/unit/test_api.py::test_createConversation_returns401_withoutServiceKey
+    - tests/unit/test_api.py::test_createConversation_returns401_withoutAgentToken
+    - tests/unit/test_api.py::test_createConversation_returns401_withInvalidAgentToken
     - tests/unit/test_turn_loop.py::test_T02_turn_rejectsWrongOwnerBeforeCreatingTurn
   G2:
     allow:
