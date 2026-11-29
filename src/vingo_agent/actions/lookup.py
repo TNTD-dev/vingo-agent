@@ -10,7 +10,7 @@ from vingo_agent.observability.tracing import span
 
 
 async def resolve(action_id, *, backend):
-    with span("lookup", action_id=str(action_id)) as trace:
+    with span("lookup", kind="TOOL", action_id=str(action_id)) as trace:
         return await _resolve(action_id, backend=backend, trace=trace)
 
 

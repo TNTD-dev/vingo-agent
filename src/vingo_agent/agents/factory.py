@@ -31,7 +31,10 @@ def can_fallback(error: Exception) -> bool:
 
 
 class TurnFallbackModel(FallbackModel):
+    fallback_used = False
+
     def _record_failed_attempt(self, chain, model, failure, start):
+        self.fallback_used = True
         log_event(logging.getLogger(__name__), "model.fallback", outcome="FALLBACK")
         super()._record_failed_attempt(chain, model, failure, start)
 
@@ -72,6 +75,7 @@ class TurnFallbackModel(FallbackModel):
             except Exception as error:
                 if handed_over or not can_fallback(error) or index == len(self.models) - 1:
                     raise
+                self.fallback_used = True
                 log_event(logging.getLogger(__name__), "model.fallback", outcome="FALLBACK")
 
 

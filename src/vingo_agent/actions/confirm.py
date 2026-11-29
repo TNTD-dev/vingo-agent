@@ -204,7 +204,7 @@ async def reject(*, action_id, version: int, principal) -> str:
 
 
 async def confirm(*, action_id, version, principal, via, buyer=None, confirm_phrase=None, backend=None, notices=None):
-    with span("action.confirm", action_id=str(action_id)) as trace:
+    with span("action.confirm", kind="CHAIN", action_id=str(action_id)) as trace:
         outcome, blocks = await _confirm(
             action_id=action_id,
             version=version,

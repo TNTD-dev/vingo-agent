@@ -899,7 +899,23 @@ ghi report
 
 Trace: `chat.turn → context.build/compact → model.request → tool.call → backend.http → … → response.check`; `action.confirm → backend.http → (lookup)`. Nối bằng `turn_id`, `action_id`, `request_id`.
 
-Công cụ: OpenTelemetry SDK, đẩy OTLP/HTTP lên **Phoenix tự host** (`OTEL_EXPORTER_ENDPOINT`, `PHOENIX_API_KEY`; endpoint rỗng = không gửi). Span model và tool lấy từ instrument sẵn của Pydantic AI với `include_content=False`; `session.id` = `conversation_id` để Phoenix gom theo hội thoại. Span tự tạo chỉ nhận attribute trong allowlist; `backend.http` chỉ ghi operation và mã HTTP, không ghi URL, body, header. Trước khi gửi, mọi span bị bỏ event exception và mô tả status. Cờ dev `OTEL_INCLUDE_CONTENT=true` cho phép ghi tin nhắn và tham số tool để debug prompt, chỉ có hiệu lực khi endpoint là localhost.
+OpenTelemetry SDK gửi trace qua OTLP/HTTP lên **Phoenix tự host**. Cấu hình bằng `OTEL_EXPORTER_ENDPOINT` và `PHOENIX_API_KEY`. Nếu endpoint rỗng, agent không gửi trace. Phoenix dùng `session.id` (giá trị `conversation_id`) để gom các span theo hội thoại. Trước khi gửi, exporter bỏ event exception và mô tả status khỏi mọi span.
+
+Pydantic AI tự tạo span gọi model và gọi tool, mặc định với `include_content=False`. Cờ dev `OTEL_INCLUDE_CONTENT=true` chỉ bật nội dung trên các span của Pydantic AI khi endpoint là localhost. Span tự tạo luôn loại nội dung tin nhắn, tham số tool, URL thực, body, header và token xác thực.
+
+Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa này, các khóa chung `turn_id`, `action_id`, `request_id`, `role`, `operation`, `outcome`, `error_code`, `session.id` và các khóa số liệu dưới đây.
+
+| Span tự tạo | Loại | Khóa số liệu trong allowlist |
+|---|---|---|
+| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used` ghi khi kết thúc lượt |
+| `context.build` | `CHAIN` | `history_messages` đếm tin nhắn lịch sử được đưa vào context, `summary_used` cho biết có dùng tóm tắt, `context_tokens_est` là số token ước tính |
+| `context.compact` | `CHAIN` | `compacted`, `tokens_before`, `tokens_after`, `context_tokens_est` là ước tính trước khi nén |
+| `response.check` | `GUARDRAIL` | `warnings` đếm cảnh báo, `warning_types` chứa các mã cố định `UNVERIFIED_CLAIM` và `UNVERIFIED_AMOUNT` |
+| `backend.http` | `TOOL` | `http.method`, `http.route`, `http.status_code` khi nhận được phản hồi, `retry_count` là số lần đã thử lại (bắt đầu từ 0) |
+| `action.confirm` | `CHAIN` | Dùng các khóa chung |
+| `lookup` | `TOOL` | Dùng các khóa chung |
+
+`http.route` lấy mẫu đường dẫn từ `OPERATIONS`, ví dụ `/showtimes/{showtime_id}/availability`. Số token ước tính dùng cùng bộ ước lượng với ngưỡng nén context 80%.
 
 Log JSON: `timestamp, event, request_id, turn_id, action_id?, role, operation, outcome, duration_ms, error_code`. Không log nội dung tin nhắn, tham số tool, body, token, form, payment URL. Không đưa ID tài nguyên vào label metric.
 

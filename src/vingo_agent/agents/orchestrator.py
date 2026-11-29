@@ -25,7 +25,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import RunUsage
 
-from vingo_agent.agents.factory import build_agent, build_model, load_prompt
+from vingo_agent.agents.factory import TurnFallbackModel, build_agent, build_model, load_prompt
 from vingo_agent.api.sse import StreamEvent
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
@@ -34,7 +34,7 @@ from vingo_agent.context.compaction import compact_if_needed
 from vingo_agent.context.tokens import TokenEstimator, text_chars
 from vingo_agent.guardrails.input import InputRejected, check_input, redact
 from vingo_agent.guardrails.limits import usage_limits
-from vingo_agent.guardrails.output import Evidence, check_reply, revenue_amounts
+from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, revenue_amounts
 from vingo_agent.observability.logging import denied, log_event
 from vingo_agent.observability.tracing import span
 from vingo_agent.persistence import repositories as repo
@@ -150,9 +150,11 @@ async def run_turn(*, conversation_id, request, principal):
     async def stream():
         started = time.monotonic()
         with span(
-            "chat.turn", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
+            "chat.turn", kind="CHAIN", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
         ) as trace:
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
+            usage = RunUsage()
+            model = None
             try:
                 blocks, messages, amounts = {}, [{"kind": "USER", "content": {"text": text}}], set()
                 notices = []
@@ -189,17 +191,10 @@ async def run_turn(*, conversation_id, request, principal):
                     async with timeout:
                         model = build_model(settings.agent_model, settings.agent_fallback_model)
                         agent = build_agent(principal.role, model=model, disabled_tools=settings.agent_disabled_tools)
-                        usage = RunUsage()
                         limits = usage_limits(settings)
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
-
-                        async def context():
-                            with span("context.build"):
-                                return await build_context(
-                                    conversation_id, now_vn=now, pending_action=pending, new_message=text
-                                )
 
                         tool_schema_size = text_chars(
                             json.dumps(
@@ -225,12 +220,39 @@ async def run_turn(*, conversation_id, request, principal):
                             )
                             estimator.reset_anchor()
 
-                        async def estimate():
-                            return estimator.estimate(text_chars(await context()) + len(prompt), tool_schema_size)
+                        async def context():
+                            with span("context.build", kind="CHAIN") as context_trace:
+                                messages = await build_context(
+                                    conversation_id,
+                                    now_vn=now,
+                                    pending_action=pending,
+                                    new_message=text,
+                                    trace=context_trace,
+                                )
+                                tokens = estimator.estimate(text_chars(messages) + len(prompt), tool_schema_size)
+                                context_trace.set_attribute("context_tokens_est", tokens)
+                                return messages, tokens
 
                         async def estimate_after_compact():
                             estimator.reset_anchor()
-                            return await estimate()
+                            _, tokens = await context()
+                            return tokens
+
+                        async def compact(tokens_before, estimate_after, compact_trace):
+                            compact_trace.set_attribute("context_tokens_est", tokens_before)
+                            compact_trace.set_attribute("tokens_before", tokens_before)
+                            compact_trace.set_attribute("tokens_after", tokens_before)
+                            compact_trace.set_attribute("compacted", False)
+
+                            async def measure_after():
+                                compact_trace.set_attribute("compacted", True)
+                                tokens_after = await estimate_after()
+                                compact_trace.set_attribute("tokens_after", tokens_after)
+                                return tokens_after
+
+                            await compact_if_needed(
+                                conversation_id, tokens_before, summarize=summarize, estimate=measure_after
+                            )
 
                         async def summarize(instructions, summary, rows):
                             summarizer = Agent(model, instructions=instructions)
@@ -246,11 +268,10 @@ async def run_turn(*, conversation_id, request, principal):
                             )
                             return redact(result.output)
 
-                        with span("context.compact"):
-                            await compact_if_needed(
-                                conversation_id, await estimate(), summarize=summarize, estimate=estimate_after_compact
-                            )
-                        history = await context()
+                        with span("context.compact", kind="CHAIN") as compact_trace:
+                            _, tokens_before = await context()
+                            await compact(tokens_before, estimate_after_compact, compact_trace)
+                        history, _ = await context()
                         if selection:
                             kind = "SEAT" if selection.type.value == "SEATS" else selection.type.value
                             valid = [
@@ -284,7 +305,10 @@ async def run_turn(*, conversation_id, request, principal):
                                             *run.ctx.state.message_history,
                                             replace(node.request, instructions=prompt),
                                         ]
-                                        if estimator.estimate(text_chars(request_messages), tool_schema_size) >= (
+                                        tokens_before = estimator.estimate(
+                                            text_chars(request_messages), tool_schema_size
+                                        )
+                                        if tokens_before >= (
                                             settings.compact_ratio
                                             * (settings.context_window_tokens - settings.output_reserved_tokens)
                                         ):
@@ -293,10 +317,11 @@ async def run_turn(*, conversation_id, request, principal):
                                             async def estimate_current(current=current, node=node):
                                                 # Callback chỉ chạy sau khi summary đã thay history trong DB.
                                                 estimator.reset_anchor()
+                                                history, _ = await context()
                                                 return estimator.estimate(
                                                     text_chars(
                                                         [
-                                                            *await context(),
+                                                            *history,
                                                             *current,
                                                             replace(node.request, instructions=prompt),
                                                         ]
@@ -304,14 +329,9 @@ async def run_turn(*, conversation_id, request, principal):
                                                     tool_schema_size,
                                                 )
 
-                                            with span("context.compact"):
-                                                await compact_if_needed(
-                                                    conversation_id,
-                                                    estimator.estimate(text_chars(request_messages), tool_schema_size),
-                                                    summarize=summarize,
-                                                    estimate=estimate_current,
-                                                )
-                                            compacted_history = await context()
+                                            with span("context.compact", kind="CHAIN") as compact_trace:
+                                                await compact(tokens_before, estimate_current, compact_trace)
+                                            compacted_history, _ = await context()
                                             history_count = len(compacted_history)
                                             run.ctx.state.message_history[:] = [*compacted_history, *current]
                                         async with node.stream(run.ctx) as response:
@@ -414,7 +434,7 @@ async def run_turn(*, conversation_id, request, principal):
                                     responses = [m for m in run.result.new_messages() if isinstance(m, ModelResponse)]
                                     if responses:
                                         model_version = responses[-1].model_name
-                        with span("response.check"):
+                        with span("response.check", kind="GUARDRAIL") as check_trace:
                             _, context_rows = await repo.load_context(conversation_id)
                             for row in context_rows:
                                 if row["kind"] == "TOOL_RESULT":
@@ -424,6 +444,8 @@ async def run_turn(*, conversation_id, request, principal):
                             warnings = check_reply(
                                 final_text, Evidence(frozenset(succeeded), frozenset(amounts), user_text=text)
                             )
+                            check_trace.set_attribute("warnings", len(warnings))
+                            check_trace.set_attribute("warning_types", [WARNING_TYPES[warning] for warning in warnings])
                         for warning in warnings:
                             denied("UNVERIFIED_REPLY")
                             notice = {"level": "WARN", "text": warning}
@@ -472,6 +494,9 @@ async def run_turn(*, conversation_id, request, principal):
                 )
             finally:
                 trace.set_attribute("outcome", state)
+                trace.set_attribute("tool_calls", usage.tool_calls)
+                trace.set_attribute("model_calls", usage.requests)
+                trace.set_attribute("fallback_used", isinstance(model, TurnFallbackModel) and model.fallback_used)
                 log_event(
                     logger,
                     "turn.completed",
