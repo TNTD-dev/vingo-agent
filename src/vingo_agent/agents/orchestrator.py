@@ -144,7 +144,7 @@ async def run_turn(*, conversation_id, request, principal):
             await repo.release_turn(conversation_id, turn_id)
         raise HTTPException(exc.status_code, exc.code) from exc
     # Xóa tham chiếu tới input thô trước khi tạo iterator sống qua toàn bộ stream.
-    selection, visible_action = request.selection, request.visible_action
+    selection, visible_action, upload_ids = request.selection, request.visible_action, request.upload_ids
     del request
 
     async def stream():
@@ -156,7 +156,10 @@ async def run_turn(*, conversation_id, request, principal):
             usage = RunUsage()
             model = None
             try:
-                blocks, messages, amounts = {}, [{"kind": "USER", "content": {"text": text}}], set()
+                user_content = {"text": text}
+                if upload_ids:
+                    user_content["upload_ids"] = [str(value) for value in upload_ids]
+                blocks, messages, amounts = {}, [{"kind": "USER", "content": user_content}], set()
                 notices = []
                 succeeded = set()
                 model_version = None
@@ -272,6 +275,16 @@ async def run_turn(*, conversation_id, request, principal):
                             _, tokens_before = await context()
                             await compact(tokens_before, estimate_after_compact, compact_trace)
                         history, _ = await context()
+                        if upload_ids:
+                            from pydantic_ai.messages import UserPromptPart
+
+                            history.append(
+                                ModelRequest(
+                                    parts=[
+                                        UserPromptPart(json.dumps({"upload_ids": [str(value) for value in upload_ids]}))
+                                    ]
+                                )
+                            )
                         if selection:
                             kind = "SEAT" if selection.type.value == "SEATS" else selection.type.value
                             valid = [
