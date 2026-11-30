@@ -18,15 +18,18 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     ModelRequest,
     ModelResponse,
-    PartDeltaEvent,
-    PartStartEvent,
-    TextPart,
-    TextPartDelta,
 )
 from pydantic_ai.usage import RunUsage
 
-from vingo_agent.agents.factory import TurnFallbackModel, build_agent, build_model, load_prompt
-from vingo_agent.api.sse import StreamEvent
+from vingo_agent.agents.factory import (
+    MidStreamRetry,
+    TurnFallbackModel,
+    build_agent,
+    build_model,
+    load_prompt,
+    text_delta,
+)
+from vingo_agent.api.sse import EventType, StreamEvent
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
 from vingo_agent.context.builder import build_context
@@ -155,6 +158,7 @@ async def run_turn(*, conversation_id, request, principal):
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
             usage = RunUsage()
             model = None
+            mid_stream_retry = False
             try:
                 user_content = {"text": text}
                 if upload_ids:
@@ -195,6 +199,8 @@ async def run_turn(*, conversation_id, request, principal):
                         model = build_model(settings.agent_model, settings.agent_fallback_model)
                         agent = build_agent(principal.role, model=model, disabled_tools=settings.agent_disabled_tools)
                         limits = usage_limits(settings)
+                        if isinstance(model, TurnFallbackModel):
+                            model.mid_stream_limits = limits
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
@@ -347,17 +353,20 @@ async def run_turn(*, conversation_id, request, principal):
                                             compacted_history, _ = await context()
                                             history_count = len(compacted_history)
                                             run.ctx.state.message_history[:] = [*compacted_history, *current]
+                                        keep_chars = len(final_text)
                                         async with node.stream(run.ctx) as response:
                                             # node.stream đã thêm request; history chưa có response.
                                             request_chars = text_chars(run.ctx.state.message_history)
                                             async for item in response:
-                                                delta = None
-                                                if isinstance(item, PartStartEvent) and isinstance(item.part, TextPart):
-                                                    delta = item.part.content
-                                                elif isinstance(item, PartDeltaEvent) and isinstance(
-                                                    item.delta, TextPartDelta
-                                                ):
-                                                    delta = item.delta.content_delta
+                                                if isinstance(item, MidStreamRetry):
+                                                    mid_stream_retry = True
+                                                    final_text = final_text[:keep_chars]
+                                                    yield event(
+                                                        EventType.TEXT_RESET,
+                                                        {"keep_chars": keep_chars, "reason": "MODEL_RETRY"},
+                                                    )
+                                                    continue
+                                                delta = text_delta(item)
                                                 if delta:
                                                     model_version = response.response.model_name or model_version
                                                     final_text += delta
@@ -509,6 +518,7 @@ async def run_turn(*, conversation_id, request, principal):
                 trace.set_attribute("outcome", state)
                 trace.set_attribute("tool_calls", usage.tool_calls)
                 trace.set_attribute("model_calls", usage.requests)
+                trace.set_attribute("mid_stream_retry", mid_stream_retry)
                 trace.set_attribute("fallback_used", isinstance(model, TurnFallbackModel) and model.fallback_used)
                 log_event(
                     logger,

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     agent_admin_workflows_enabled: bool = False
     log_level: str = "INFO"
     otel_exporter_endpoint: str = ""
+    otel_exporter_otlp_metrics_endpoint: str = ""
     phoenix_api_key: str = ""
     otel_project_name: str = "vingo-agent"
     # Chỉ để debug prompt ở máy dev: ghi tin nhắn, tham số và kết quả tool vào trace.

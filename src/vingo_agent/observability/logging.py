@@ -19,6 +19,7 @@ ALLOWED_FIELDS = frozenset(
         "role",
         "operation",
         "outcome",
+        "reason",
         "duration_ms",
         "error_code",
     }

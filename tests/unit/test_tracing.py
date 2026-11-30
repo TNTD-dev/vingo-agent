@@ -64,7 +64,7 @@ def traces(monkeypatch, request):
     monkeypatch.setattr(tracing, "_provider", previous)
 
 
-async def traced_turn(turn_env, monkeypatch, respx_mock, *, fallback=False):
+async def traced_turn(turn_env, monkeypatch, respx_mock, *, fallback=False, mid_stream=False):
     principal, cid, tid, mocks = turn_env
     token = agent_headers(principal.user_id, principal.role.value)["Authorization"][7:]
     principal = replace(principal, agent_token=token)
@@ -86,6 +86,8 @@ async def traced_turn(turn_env, monkeypatch, respx_mock, *, fallback=False):
             yield {0: DeltaToolCall(name="search", json_args=json.dumps({"query": SECRET}), tool_call_id="call1")}
 
     async def fail(messages, info):
+        if mid_stream and any(p.part_kind == "tool-return" for m in messages for p in m.parts):
+            yield "Đoạn lỗi"
         if messages:
             raise ConnectionError(SECRET)
         yield "unused"
@@ -327,9 +329,9 @@ def test_tracing_keepsContentOff_whenFlagSetOnRemoteEndpoint(monkeypatch):
         monkeypatch.setattr(tracing, "_provider", previous)
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-async def test_customSpans_haveOpeninferenceKind(traces, turn_env, monkeypatch, respx_mock, fallback):
-    await traced_turn(turn_env, monkeypatch, respx_mock, fallback=fallback)
+@pytest.mark.parametrize("fallback,mid_stream", [(False, False), (True, False), (True, True)])
+async def test_customSpans_haveOpeninferenceKind(traces, turn_env, monkeypatch, respx_mock, fallback, mid_stream):
+    await traced_turn(turn_env, monkeypatch, respx_mock, fallback=fallback, mid_stream=mid_stream)
     await traced_confirmation(monkeypatch, respx_mock, turn_env, 503, resolve=True)
     custom = [span for span in traces.get_finished_spans() if span.name in CUSTOM_KINDS]
     assert {span.name for span in custom} == CUSTOM_KINDS.keys()
@@ -339,8 +341,9 @@ async def test_customSpans_haveOpeninferenceKind(traces, turn_env, monkeypatch, 
         assert span.attributes.keys() <= tracing.ALLOWED_ATTRIBUTES
     turn = next(span.attributes for span in custom if span.name == "chat.turn")
     assert turn["tool_calls"] == 1
-    assert turn["model_calls"] == 2
+    assert turn["model_calls"] == (3 if mid_stream else 2)
     assert turn["fallback_used"] is fallback
+    assert turn["mid_stream_retry"] is mid_stream
     check = next(span.attributes for span in custom if span.name == "response.check")
     assert check["warnings"] == 2
     assert check["warning_types"] == ("UNVERIFIED_CLAIM", "UNVERIFIED_AMOUNT")

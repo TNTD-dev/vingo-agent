@@ -12,6 +12,7 @@ class EventType(StrEnum):
     TURN_STARTED = "turn.started"
     PROGRESS = "progress"
     TEXT_DELTA = "text.delta"
+    TEXT_RESET = "text.reset"
     BLOCK = "block"
     NOTICE = "notice"
     TURN_COMPLETED = "turn.completed"
