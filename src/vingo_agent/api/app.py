@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException
 
 from vingo_agent.api.routes import router
 from vingo_agent.observability.logging import configure_logging
+from vingo_agent.observability.metrics import exporting_metrics
 from vingo_agent.observability.tracing import configure_tracing
 
 
@@ -16,7 +17,8 @@ from vingo_agent.observability.tracing import configure_tracing
 async def lifespan(app):
     provider = configure_tracing()
     try:
-        yield
+        with exporting_metrics():
+            yield
     finally:
         provider.shutdown()
 

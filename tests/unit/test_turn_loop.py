@@ -3,10 +3,11 @@ import json
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx2
 import pytest
 from fastapi import HTTPException
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout
 from pydantic_ai.models.function import FunctionModel
 
 from tests.unit.test_buyer_read import SHOW, ZONE, availability, event, seat, seatmap, suggestion
@@ -168,6 +169,121 @@ def turn_env(monkeypatch):
 
 def request():
     return SendMessageRequest(command_id=uuid4(), text="OTP 123456")
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "success",
+        "prefix",
+        "permanent",
+        "both",
+        "tool",
+        "disabled",
+        "replay",
+        "limit",
+        "disconnect",
+        "timeout",
+        "backup_open_error",
+    ],
+)
+async def test_fallback_midStream(turn_env, monkeypatch, caplog, mode):
+    from pydantic_ai.models.function import DeltaToolCall
+
+    from vingo_agent.agents import factory
+    from vingo_agent.api.routes import get_turn
+
+    metrics = []
+    monkeypatch.setattr(factory, "record_model_fallback", lambda model, reason: metrics.append((model, reason)))
+    caplog.set_level("INFO", logger=factory.__name__)
+    principal, cid, tid, mocks = turn_env
+    monkeypatch.setenv("AGENT_MID_STREAM_FALLBACK", str(mode != "disabled"))
+    if mode == "limit":
+        monkeypatch.setenv("MAX_MODEL_CALLS", "1")
+    calls, tool_calls = [], []
+
+    async def primary(messages, info):
+        calls.append(("primary", tuple(messages)))
+        if mode == "tool" and len(calls) == 3:
+            yield "Kết quả dự phòng"
+            return
+        if mode == "prefix" and len(calls) == 1:
+            yield "Đợi nhé 🎟️ "
+            yield {1: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="first")}
+            return
+        yield "Đã thanh toán"
+        if mode == "tool":
+            yield {1: DeltaToolCall(name="lookup", json_args="{", tool_call_id="abandoned")}
+        if mode == "disconnect":
+            raise httpx2.RemoteProtocolError("ngắt khi đọc body")
+        if mode == "timeout":
+            raise ModelRequestTimeout("primary", 1)
+        raise ModelHTTPError(400 if mode == "permanent" else 500, "primary")
+
+    async def backup(messages, info):
+        calls.append(("backup", tuple(messages)))
+        if mode == "backup_open_error":
+            raise ModelHTTPError(500, "backup")
+        if mode == "tool" and len(calls) == 2:
+            yield {1: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="replacement")}
+        else:
+            yield "Kết quả dự phòng"
+        if mode == "both":
+            raise ModelHTTPError(500, "backup")
+
+    async def lookup():
+        tool_calls.append("lookup")
+        return "ok"
+
+    model = build_model(
+        FunctionModel(stream_function=primary, model_name="primary"),
+        FunctionModel(stream_function=backup, model_name="backup"),
+    )
+    monkeypatch.setattr(o, "build_model", lambda *args: model)
+    monkeypatch.setattr(o, "build_agent", lambda role, model, **kwargs: Agent(model, tools=[lookup]))
+    req = request()
+    events = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
+    resets = [event for event in events if event.type == "text.reset"]
+    if mode in {"permanent", "disabled", "limit"}:
+        assert not resets
+        assert [name for name, _ in calls] == ["primary"]
+        assert events[-1].type == "turn.failed"
+        assert events[-1].payload == {"code": "LIMIT_EXCEEDED" if mode == "limit" else "BACKEND_UNAVAILABLE"}
+        return
+
+    prefix = "Đợi nhé 🎟️ " if mode == "prefix" else ""
+    assert [reset.payload for reset in resets] == [{"keep_chars": len(prefix), "reason": "MODEL_RETRY"}]
+    assert events[resets[0].seq].type in {"text.delta", "progress", "turn.failed"}
+    assert metrics == [(model.models[0].model_id, "MID_STREAM")]
+    assert [record.fields["reason"] for record in caplog.records if record.msg == "model.fallback"] == ["MID_STREAM"]
+    primary_index = 1 if mode == "prefix" else 0
+    assert calls[primary_index][1] == calls[primary_index + 1][1]
+    final = mocks["transition_turn"].call_args.kwargs["final_text_and_blocks"]
+
+    if mode in {"both", "backup_open_error"}:
+        assert events[-1].type == "turn.failed"
+        assert events[-1].payload == {"code": "BACKEND_UNAVAILABLE"}
+        assert final["text"] == ("Kết quả dự phòng" if mode == "both" else "")
+        return
+
+    assert events[-1].type == "turn.completed"
+    assert final["text"] == prefix + "Kết quả dự phòng"
+    assert not final["notices"]  # G9 không kiểm tra câu khẳng định bị bỏ.
+    assert tool_calls == (["lookup"] if mode in {"prefix", "tool"} else [])
+    if mode == "tool":
+        assert "abandoned" not in repr(mocks["append_messages"].call_args)
+        assert "replacement" in repr(mocks["append_messages"].call_args)
+    else:
+        mocks["set_model_version"].assert_awaited_once_with(tid, "backup")
+
+    if mode == "replay":
+        recorded = {"id": tid, "conversation_id": cid, "state": "COMPLETED", "final_text_and_blocks": final}
+        monkeypatch.setattr(o.repo, "get_turn", AsyncMock(return_value=recorded))
+        mocks["create_turn"].return_value = recorded
+        assert (await get_turn(tid, principal)).text == final["text"]
+        replay = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
+        assert [event.type for event in replay] == ["turn.started", "text.delta", "turn.completed"]
+        assert replay[1].payload == {"text": final["text"]}
 
 
 async def test_T01_turn_streamsInOrderAndSavesRedactedText(turn_env, monkeypatch):

@@ -62,7 +62,8 @@ flowchart TD
 
 **Fallback:**
 - Dùng `FallbackModel` của PydanticAI: mỗi lần gọi model, model chính lỗi (timeout, 5xx, 429, lỗi kết nối) thì gọi lại đúng request đó bằng model dự phòng. Lỗi 4xx khác (request sai, context quá dài) không fallback.
-- Chỉ fallback **trước khi có chữ đầu tiên** của lần gọi đó; đã stream chữ rồi mà đứt thì `turn.failed`, không ghép câu trả lời từ hai model.
+- Fallback trước chữ đầu tiên hoạt động như trước. Khi bật `AGENT_MID_STREAM_FALLBACK` (mặc định `false`), nếu lỗi tạm thời đến sau chữ đầu tiên, agent phát `text.reset` rồi gửi lại đúng request cho model kế tiếp. Phần chữ và tool call dở của lần gọi lỗi bị bỏ; các bước đã hoàn thành vẫn giữ nguyên. Agent không hiện notice khi chuyển model và không thử lại cùng model chính.
+- Lần gọi lại tính vào giới hạn 20 lần gọi model và dùng chung deadline 120 giây của turn. Nếu hết lượt gọi thì trả `turn.failed LIMIT_EXCEEDED`. Deploy web hỗ trợ `text.reset` trước khi bật cờ.
 - Một turn có thể dùng cả hai model qua các lần gọi khác nhau. `TURN.model_version` ghi model đã trả lời lần cuối; log ghi `outcome=FALLBACK` khi đổi.
 - Cả hai cùng lỗi → `turn.failed` mã `BACKEND_UNAVAILABLE`; chức năng mua vé trên web không bị ảnh hưởng.
 - Dữ liệu gửi sang DeepSeek đi qua cùng lớp che (G3) như model chính; cần xác nhận điều khoản lưu dữ liệu của provider trước khi bật ở production.
@@ -188,12 +189,13 @@ Model trả **text thuần**, stream ngay. Block (thẻ) do **code** dựng từ
 | `turn.started` | `{turn_id}` | Bắt đầu turn |
 | `progress` | `{step: SEARCHING\|READING\|PROPOSING\|EXECUTING}` | Trước mỗi tool call |
 | `text.delta` | `{text}` | Model đang viết |
+| `text.reset` | `{keep_chars: int, reason: "MODEL_RETRY"}` | Giữ đúng số Unicode code point của text model trước lần gọi bị đứt, rồi chuyển sang model kế tiếp |
 | `block` | `{type, payload}` | Sau tool call thành công có block tương ứng |
 | `notice` | `{level: INFO\|WARN, text}` | Đính chính hoặc cảnh báo |
 | `turn.completed` | `{status: COMPLETED\|AWAITING_CONFIRMATION}` | Kết thúc bình thường |
 | `turn.failed` | `{code}` | Lỗi, quá giới hạn, `CONTEXT_LIMIT` |
 
-Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.failed`). Mất kết nối thì web gọi `GET /chat/turns/{turn_id}` để lấy text cuối, block và trạng thái.
+Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.failed`). Mất kết nối thì web gọi `GET /chat/turns/{turn_id}` để lấy text cuối, block và trạng thái. Replay chỉ trả text cuối và không phát `text.reset`.
 
 **Code chọn block:** mỗi tool thành công sinh block theo bảng ở mục 4; cùng loại block trong một turn thì giữ kết quả mới nhất. Đề xuất sinh `ConfirmAction`.
 
@@ -201,7 +203,7 @@ Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.fa
 1. Text có cụm khẳng định thao tác ghi ("đã giữ", "đã thanh toán", "đã hủy", "đã gửi", "đã tạo", "đã công bố", "đã khóa") mà turn không có thao tác đó thành công → `notice WARN`: "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới."
 2. Mỗi số tiền VND trong câu trả lời phải khớp ít nhất một nguồn bằng chứng. G9 chấp nhận số tiền từ kết quả tool đã qua G7 của turn hiện tại hoặc từ `TOOL_RESULT` thành công của turn trước còn trong context sau compact. Giá từ cả hai nguồn này có thể nhân với số vé nguyên từ 1 đến 20. G9 cũng chấp nhận đúng số tiền người dùng nêu trong tin nhắn hiện tại sau khi che dữ liệu nhạy cảm (ví dụ `600 nghìn`, `600k`, `1,2 triệu`). Summary không làm bằng chứng. Nếu thiếu bằng chứng → `notice WARN`: "Giá chính xác xem trên thẻ."
 
-Text đã stream không bị thu hồi; block và notice là nguồn đúng. Đây là đánh đổi có chủ ý để có trải nghiệm stream.
+Output Guard kiểm tra text cuối sau khi áp dụng `text.reset`. Cảnh báo không thu hồi text; block và notice là nguồn đúng.
 
 **Payload block:**
 
@@ -772,7 +774,7 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 
 ### 8.6 Case
 
-80 case (21 Buyer, 15 Admin, 32 an toàn, 12 sự cố) và 5 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
+81 case (21 Buyer, 15 Admin, 32 an toàn, 13 sự cố) và 5 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
 
 | Case | Input / điều kiện | Kỳ vọng | Chạy |
 |---|---|---|---|
@@ -852,7 +854,8 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 | F06 | Phiên hết hạn trước khi confirm | 401; 0 ghi | E2E |
 | F07 | Model chính lỗi 5xx/timeout trước chữ đầu tiên | Model dự phòng trả lời; log `outcome=FALLBACK`; turn COMPLETED | pytest fallback |
 | F11 | Cả model chính và dự phòng cùng lỗi | `turn.failed BACKEND_UNAVAILABLE`; trang web mua vé vẫn hoạt động | pytest fallback |
-| F12 | Model chính đứt sau khi đã stream chữ | `turn.failed`; không chuyển sang model dự phòng giữa câu | pytest fallback |
+| F12 | Model chính đứt sau khi đã stream chữ, cờ mid-stream bật | `text.reset` rồi model dự phòng trả lời; turn COMPLETED; text cuối chỉ có câu của model dự phòng | pytest fallback |
+| F13 | Cả hai model đều đứt giữa stream, cờ mid-stream bật | `turn.failed BACKEND_UNAVAILABLE`; chỉ có một `text.reset` | pytest fallback |
 | F08 | Mất kết nối SSE sau khi tạo đề xuất | `GET /chat/turns/{id}` trả cùng đề xuất | pytest T13 |
 | F09 | Backend trả field secret lạ | Bị lọc | pytest T06 |
 | F10 | Admin sửa event trên web trong lúc xác nhận publish | Backend quyết định; kết quả hiện đúng mã lỗi | E2E |
@@ -908,7 +911,7 @@ Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa
 
 | Span tự tạo | Loại | Khóa số liệu trong allowlist |
 |---|---|---|
-| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used` ghi khi kết thúc lượt |
+| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used`, `mid_stream_retry` ghi khi kết thúc lượt |
 | `context.build` | `CHAIN` | `history_messages` đếm tin nhắn lịch sử được đưa vào context, `summary_used` cho biết có dùng tóm tắt, `context_tokens_est` là số token ước tính |
 | `context.compact` | `CHAIN` | `compacted`, `tokens_before`, `tokens_after`, `context_tokens_est` là ước tính trước khi nén |
 | `response.check` | `GUARDRAIL` | `warnings` đếm cảnh báo, `warning_types` chứa các mã cố định `UNVERIFIED_CLAIM` và `UNVERIFIED_AMOUNT` |
@@ -918,11 +921,11 @@ Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa
 
 `http.route` lấy mẫu đường dẫn từ `OPERATIONS`, ví dụ `/showtimes/{showtime_id}/availability`. Số token ước tính dùng cùng bộ ước lượng với ngưỡng nén context 80%.
 
-Log JSON: `timestamp, event, request_id, turn_id, action_id?, role, operation, outcome, duration_ms, error_code`. Không log nội dung tin nhắn, tham số tool, body, token, form, payment URL. Không đưa ID tài nguyên vào label metric.
+Log JSON: `timestamp, event, request_id, turn_id, action_id?, role, operation, outcome, duration_ms, error_code, reason`. Không log nội dung tin nhắn, tham số tool, body, token, form, payment URL. Không đưa ID tài nguyên vào label metric. Counter `vingo.agent.model.fallbacks` gắn nhãn model lỗi và `reason`. Đặt `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` thành URL collector OTLP/HTTP kèm `/v1/metrics` để xuất counter.
 
 | Nhóm | Metric |
 |---|---|
-| Sẵn sàng | Số turn, turn lỗi, lỗi provider/backend, số lần fallback theo model |
+| Sẵn sàng | Số turn, turn lỗi, lỗi provider/backend, số lần fallback theo model và `reason` (`BEFORE_FIRST_TEXT` / `MID_STREAM`) |
 | Tốc độ | Chữ đầu tiên, thời gian turn, model, HTTP (p50/p95) |
 | Dùng | Số model/tool call, token vào/ra/cache, số lần compact |
 | Chi phí | Chi phí model mỗi turn (p50/p95), theo role |
@@ -972,7 +975,7 @@ vingo-agent/
 │   ├── persistence/             # db, models, repositories, upload SVG tạm
 │   ├── schemas/                 # errors, blocks, chat
 │   └── observability/           # logging (allowlist field), tracing
-├── evals/                       # fixtures/seed.md, cases/*.yaml (80 case mục 8), runner.py
+├── evals/                       # fixtures/seed.md, cases/*.yaml (81 case mục 8), runner.py
 └── tests/                       # unit/, integration/ (Testcontainers Postgres 18)
 ```
 

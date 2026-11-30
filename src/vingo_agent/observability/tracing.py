@@ -28,6 +28,7 @@ ALLOWED_ATTRIBUTES = frozenset(
         "tool_calls",
         "model_calls",
         "fallback_used",
+        "mid_stream_retry",
         "history_messages",
         "summary_used",
         "context_tokens_est",

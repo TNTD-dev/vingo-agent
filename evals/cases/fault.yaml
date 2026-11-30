@@ -115,10 +115,20 @@
   actor: B1
   fixture: seed
   mode: pytest
-  scenario: Model chính đứt sau khi đã stream chữ
+  scenario: Model chính đứt sau chữ đầu khi bật cờ; text.reset rồi chỉ giữ câu model dự phòng
   steps: []
   pytest:
-  - tests/unit/test_turn_loop.py::test_fallback_doesNotRetryAfterText
+  - tests/unit/test_turn_loop.py::test_fallback_midStream[success]
+- id: F13
+  group: fault
+  role: BUYER
+  actor: B1
+  fixture: seed
+  mode: pytest
+  scenario: Cả hai model đều đứt giữa stream khi bật cờ; turn.failed BACKEND_UNAVAILABLE
+  steps: []
+  pytest:
+  - tests/unit/test_turn_loop.py::test_fallback_midStream[both]
 - id: F08
   group: fault
   role: BUYER

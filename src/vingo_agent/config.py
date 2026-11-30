@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     agent_model: str = "openai:gpt-6-luna"
     # Model dự phòng: "deepseek:deepseek-flash" (DeepSeek V4.1 Flash). Rỗng = không fallback.
     agent_fallback_model: str = "deepseek:deepseek-flash"
+    agent_mid_stream_fallback: bool = False
 
     turn_deadline_s: float = 120
     max_model_calls: int = 20
@@ -36,6 +37,7 @@ class Settings(BaseSettings):
     agent_admin_workflows_enabled: bool = False
     log_level: str = "INFO"
     otel_exporter_endpoint: str = ""
+    otel_exporter_otlp_metrics_endpoint: str = ""
     phoenix_api_key: str = ""
     otel_project_name: str = "vingo-agent"
     # Chỉ để debug prompt ở máy dev: ghi tin nhắn, tham số và kết quả tool vào trace.
