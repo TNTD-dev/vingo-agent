@@ -12,6 +12,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from tests.agent_tokens import agent_headers
 from vingo_agent.agents import factory, orchestrator
 from vingo_agent.api.app import create_app
 from vingo_agent.persistence import repositories as repo
@@ -22,7 +23,7 @@ pytest_plugins = ["tests.integration.test_migration"]
 pytestmark = pytest.mark.integration
 
 
-async def test_routes_persistFilteredHistoryAndReplayCommand(database_url, monkeypatch):
+async def test_routes_persistFilteredHistoryAndReplayCommand(database_url, monkeypatch, capsys):
     engine = create_async_engine(database_url)
 
     @asynccontextmanager
@@ -54,12 +55,8 @@ async def test_routes_persistFilteredHistoryAndReplayCommand(database_url, monke
 
     monkeypatch.setattr(factory, "tools_for", lambda *args: {"search": search})
     monkeypatch.setattr(orchestrator, "build_model", lambda *args: FunctionModel(stream_function=respond))
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(uuid4()),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer session-secret",
-    }
+    owner = uuid4()
+    headers = agent_headers(owner)
     try:
         with respx.mock as backend:
             route = backend.get("http://localhost:8080/api/v1/events").mock(
@@ -96,14 +93,42 @@ async def test_routes_persistFilteredHistoryAndReplayCommand(database_url, monke
                 assert '"turn.completed"' in again.text
                 assert calls == 2
                 assert route.call_count == 1
+                forwarded = route.calls[0].request.headers
+                assert forwarded.get_list("authorization") == [headers["Authorization"]]
+                assert set(forwarded) <= {
+                    "authorization",
+                    "accept",
+                    "accept-encoding",
+                    "connection",
+                    "host",
+                    "user-agent",
+                }
+                token = headers["Authorization"][7:]
+                logs = capsys.readouterr().out
+                assert "turn.completed" in logs
+                assert token not in logs
+                from sqlalchemy import text
+
+                async with engine.connect() as connection:
+                    for table in (
+                        "conversation",
+                        "message",
+                        "turn",
+                        "summary",
+                        "resource_ref",
+                        "pending_action",
+                        "execution",
+                    ):
+                        rows = await connection.execute(text(f"SELECT to_jsonb(t) FROM agent.{table} t"))
+                        assert token not in repr(rows.scalars().all())
                 conflict = await client.post(
                     f"/internal/v1/conversations/{cid}/messages", headers=headers, json={**body, "text": "khác"}
                 )
                 assert conflict.status_code == 409
                 assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
-                stranger = {**headers, "X-Vingo-User-Id": str(uuid4())}
+                stranger = agent_headers(uuid4())
                 assert (await client.get(f"/internal/v1/turns/{tid}", headers=stranger)).status_code == 404
-                wrong_role = {**headers, "X-Vingo-Role": "ADMIN"}
+                wrong_role = agent_headers(owner, "ADMIN")
                 assert (
                     await client.post(f"/internal/v1/conversations/{cid}/messages", headers=wrong_role, json=body)
                 ).status_code == 403
@@ -148,12 +173,7 @@ async def test_sendMessage_failsStaleTurn_whenLeaseLostBeforeStream(database_url
             yield conn
 
     monkeypatch.setattr(repo, "transaction", transaction)
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(uuid4()),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer session-secret",
-    }
+    headers = agent_headers(uuid4(), "BUYER")
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app()), base_url="http://agent"
@@ -212,12 +232,7 @@ async def test_turn_persistsUsageAndCharsOfLastModelRequest(database_url, monkey
 
     monkeypatch.setattr(factory, "tools_for", lambda *args: {"lookup": lookup})
     monkeypatch.setattr(orchestrator, "build_model", lambda *args: MeasuredModel(stream_function=respond))
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(uuid4()),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer session-secret",
-    }
+    headers = agent_headers(uuid4(), "BUYER")
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app()), base_url="http://agent"

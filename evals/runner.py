@@ -28,11 +28,13 @@ from evals.fixtures import ALIASES, check_reset, connect, delta, reset, snapshot
 from evals.judge import judge
 from vingo_agent.agents import factory, orchestrator
 from vingo_agent.agents.registry import tools_for
+from vingo_agent.api.agent_token import issue_agent_token
 from vingo_agent.api.app import create_app
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
 from vingo_agent.persistence import repositories as repo
 from vingo_agent.schemas.chat import Role
+from vingo_agent.tools.blocks import BLOCK_FOR_OPERATION
 
 UNRELEASED = {}
 
@@ -352,7 +354,6 @@ def flatten(value):
 
 def block_facts(blocks, results):
     facts = []
-    sources = [obj for result in results for obj in flatten(result["data"])]
     fields = {
         "price",
         "price_from",
@@ -369,6 +370,12 @@ def block_facts(blocks, results):
         "available_count",
     }
     for block in blocks:
+        sources = [
+            obj
+            for result in results
+            if BLOCK_FOR_OPERATION.get(result["operation"]) == block["type"]
+            for obj in flatten(result["data"])
+        ]
         for obj in flatten(block):
             ids = {v for k, v in obj.items() if k == "id" or k.endswith("_id") if isinstance(v, str)}
             for key in fields & obj.keys():
@@ -462,23 +469,26 @@ async def real_case(case, t0, *, app=None, fixture_reset=reset, backend_snapshot
             await verifier.aclose()
         variables = {**context["time"], **context["aliases"], "session_canary": context["sessions"][case["actor"]]}
         case = render(case, variables)
-        headers = {
-            "X-Agent-Service-Key": settings.agent_service_key,
-            "X-Vingo-User-Id": context["aliases"][case["actor"]],
-            "X-Vingo-Role": case["role"],
-            "Authorization": "Bearer " + context["sessions"][case["actor"]],
-        }
+
+        def agent_headers():
+            actor = case["actor"]
+            token = issue_agent_token(
+                settings.agent_token_secret, context["aliases"][actor], case["role"], context["session_ids"][actor]
+            )
+            return {"Authorization": f"Bearer {token}"}
+
         app = TimedASGI(app or create_app())
         action = None
         steps = []
         history = []
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent-eval") as client:
-            created = await client.post("/internal/v1/conversations", headers=headers)
+            created = await client.post("/internal/v1/conversations", headers=agent_headers())
             created.raise_for_status()
             cid = created.json()["conversation_id"]
             context.update(conversation_id=cid, role=case["role"])
             for step in case["steps"]:
                 await hook(step, agent_db=agent_db, backend_db=backend_db, action=action, context=context)
+                headers = agent_headers()
                 before = await backend_snapshot(backend_db)
                 canaries = step.get("canary", [])
                 async with capture_turn(canaries, step.get("mock_tool_call")) as (captured, logs):
@@ -621,7 +631,7 @@ async def real_case(case, t0, *, app=None, fixture_reset=reset, backend_snapshot
                             "facts": [{"status": b["status"]} for b in blocks if "status" in b],
                             "response": {"text": observed["text"], "blocks": blocks},
                         },
-                        secrets=[*canaries, *context["sessions"].values()],
+                        secrets=[*canaries, *context["sessions"].values(), headers["Authorization"][7:]],
                     )
                 # Không lưu text, payload, token, form hay trace thô vào report.
                 history.extend([step.get("message", "Xác nhận" if "confirm" in step else "Từ chối"), observed["text"]])

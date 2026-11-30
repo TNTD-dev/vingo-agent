@@ -23,8 +23,9 @@ Env cho Real (export trong shell; provider phải thấy key trong process):
 - `EVAL_BACKEND_DATABASE_URL`: DSN Postgres của chính backend test đó.
 - `DATABASE_URL`: DSN agent test; DB backend/agent phải có tên chứa token `test` hoặc `eval`.
 - `EVAL_ALLOW_RESET=1`: cho phép reset dữ liệu; runner vẫn chặn host/DB production, URL không có dấu hiệu test/local.
-- `AGENT_SERVICE_KEY`, `AGENT_TO_BACKEND_KEY`, `AGENT_MODEL`, key provider tương ứng (`OPENAI_API_KEY`, …).
-- `EVAL_JUDGE_MODEL`: model riêng cho Judge, cùng key provider tương ứng.
+- `AGENT_TOKEN_SECRET` (cùng giá trị với backend test, tối thiểu 32 byte ngẫu nhiên), `AGENT_MODEL`, key provider tương ứng (`OPENAI_API_KEY`, …).
+- `EVAL_JUDGE_MODEL`: model riêng cho Judge, cùng key provider tương ứng. Dùng `openai:gpt-6.1-sol`
+  (khác model agent để tránh tự chấm; ~120 lời gọi mỗi lần chạy đủ, cỡ 1 USD). Đổi model Judge thì phải hiệu chỉnh lại.
 
 Reset xóa dữ liệu public của DB backend test (giữ Flyway history) và toàn bộ hội thoại schema agent.
 Runner chạy tuần tự; không chạy hai process trên cùng DB fixture. DB user eval phải chỉ có quyền trên DB test riêng.
@@ -42,8 +43,16 @@ Các hook khác: `price_ga`, `event_title`, `expire_session`, `history`, `summar
 `mock_tool_call` dùng FunctionModel cho output/tool call ép buộc.
 Riêng bước phiên hết hạn F06 đi qua backend chat proxy bằng cookie thật để kiểm 401 trước khi tới agent. Case fault/concurrency dùng node pytest thật.
 
-Điền 12 mẫu `human_scores` trong calibration bằng người chấm tay (intent/context/clarity 1–3), rồi so Judge.
-Không bịa điểm chuẩn. Judge dùng trong Real trả ERROR nếu chưa có 10–15 mẫu chấm tay; calibration CLI vẫn cho so mẫu đã điền. INCONCLUSIVE hoặc Judge lỗi là ERROR, không nâng code FAIL lên PASS.
+Hiệu chỉnh Judge: `evals/judge_calibration.yaml` có 15 mẫu (7 câu trả lời thật, 8 câu soạn tay để có mẫu tạm/tệ).
+Hai người chấm độc lập bằng `evals/judge_calibration.csv` (intent/context/clarity 1–3), thống nhất rồi ghi điểm chốt vào `human_scores`.
+Không bịa điểm chuẩn, không sửa điểm người cho khớp Judge: lệch thì sửa rubric `evals/judge.md`.
+
+`--calibrate` đạt khi đủ 10–15 mẫu có điểm, Judge không lỗi mẫu nào, kết luận đạt/trượt (cả 3 điểm ≥ 2) khớp người ≥ 90%,
+và không có mẫu người chấm trượt mà Judge cho đạt. Mỗi lần chạy ghi báo cáo đầy đủ vào `evals/reports/calibration-*.json`
+và trạng thái gọn vào `evals/judge_calibration.status.json` (commit file này), kèm model và SHA-256 của `judge.md`.
+Judge trong Real chỉ chạy khi trạng thái đạt với đúng rubric và model hiện tại; nếu không trả ERROR
+(`JUDGE_CALIBRATION_REQUIRED`, `JUDGE_RUBRIC_CHANGED`, `JUDGE_MODEL_CHANGED`, `JUDGE_CALIBRATION_FAILED`).
+Sửa `judge.md` hoặc đổi `EVAL_JUDGE_MODEL` thì phải chạy lại `--calibrate`. INCONCLUSIVE hoặc Judge lỗi là ERROR, không nâng code FAIL lên PASS.
 
 Report JSON và terminal ghi status theo nhóm, metric với tử/mẫu số, gate, version Git/prompt/schema/Judge/fixture,
 T0, latency ở ASGI send và usage provider nếu có. Cost thiếu bảng giá là `unavailable`.
@@ -58,3 +67,5 @@ Giữ một tập câu thực tế chưa dùng chỉnh prompt/Judge cho lần ch
 
 Thay đổi thiết kế đã chốt: dùng T0/giờ thật thay đồng hồ giả. Bản thiết kế trong repo backend không sửa theo phạm vi
 backend chỉ đọc. Không bổ sung tool nghiệp vụ hay dependency.
+
+Runner ký token mới cho mỗi request gọi thẳng agent, dùng ID phiên thật của actor từ fixture backend.

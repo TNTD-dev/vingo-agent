@@ -57,7 +57,7 @@ async def get_conversation(conversation_id: UUID, principal: CurrentPrincipal) -
     row = await authorize(conversation_id, principal)
     unresolved = await repo.get_unresolved_actions(conversation_id)
     if unresolved:
-        backend = BackendClient(get_settings(), principal.session_token)
+        backend = BackendClient(get_settings(), principal.agent_token)
         try:
             for action_id in unresolved:
                 await resolve(action_id, backend=backend)

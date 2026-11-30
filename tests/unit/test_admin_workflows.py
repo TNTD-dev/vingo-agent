@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.agent_tokens import agent_headers
 from vingo_agent.actions.execution import execute
 from vingo_agent.actions.proposals import Operation
 from vingo_agent.agents.registry import tools_for
@@ -149,24 +150,13 @@ async def test_layoutStagesFilesAndPreviewBeforeConfirm(admin, monkeypatch):
 
 def test_uploadEndpointStoresExactBytesOnlyForAdmin(enabled, monkeypatch):
     user, upload = uuid4(), uuid4()
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(user),
-        "X-Vingo-Role": "ADMIN",
-        "Authorization": "Bearer session",
-    }
     save = AsyncMock(return_value=upload)
     monkeypatch.setattr(routes, "save_upload", save)
     svg = b'<svg xmlns="http://www.w3.org/2000/svg">\n</svg>'
+    files = {"file": ("layout.svg", svg, "image/svg+xml")}
     client = TestClient(create_app())
-    response = client.post(
-        "/internal/v1/uploads", headers=headers, files={"file": ("layout.svg", svg, "image/svg+xml")}
-    )
+    response = client.post("/internal/v1/uploads", headers=agent_headers(user, "ADMIN"), files=files)
     assert response.json() == {"upload_id": str(upload), "kind": "SVG", "size": len(svg)}
     save.assert_awaited_once_with(user, svg)
-    response = client.post(
-        "/internal/v1/uploads",
-        headers=headers | {"X-Vingo-Role": "BUYER"},
-        files={"file": ("layout.svg", svg, "image/svg+xml")},
-    )
+    response = client.post("/internal/v1/uploads", headers=agent_headers(user, "BUYER"), files=files)
     assert response.status_code == 403

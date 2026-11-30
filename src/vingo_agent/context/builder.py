@@ -76,9 +76,13 @@ def history_messages(summary, rows):
     return history
 
 
-async def build_history(conversation_id):
+async def build_history(conversation_id, *, trace=None):
     summary, rows = await load_context(conversation_id)
-    return history_messages(summary, rows)
+    history = history_messages(summary, rows)
+    if trace is not None:
+        trace.set_attribute("history_messages", len(history) - int(bool(summary)))
+        trace.set_attribute("summary_used", bool(summary))
+    return history
 
 
 def dynamic_context(now_vn: str, pending_action: dict | None, unseen_results: list[dict]) -> str:
@@ -90,11 +94,11 @@ def dynamic_context(now_vn: str, pending_action: dict | None, unseen_results: li
 
 
 async def build_context(
-    conversation_id, *, now_vn, pending_action=None, unseen_results=(), new_message, tool_results=()
+    conversation_id, *, now_vn, pending_action=None, unseen_results=(), new_message, tool_results=(), trace=None
 ):
     """Schema tool do agent đăng ký; trả message theo đúng thứ tự mục 6."""
     return [
-        *await build_history(conversation_id),
+        *await build_history(conversation_id, trace=trace),
         ModelRequest(
             parts=[
                 UserPromptPart(

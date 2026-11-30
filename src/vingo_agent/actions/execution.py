@@ -85,7 +85,7 @@ async def execute(operation, *, backend, payload, idempotency_key, buyer=None, l
         result = outcome(await send())
         if result is not None:
             return result
-    with span("lookup", operation=operation, outcome="UNKNOWN") as trace:
+    with span("lookup", kind="TOOL", operation=operation, outcome="UNKNOWN") as trace:
         if spec.lookup_mode == LookupMode.RETRY:
             if spec.reconcile_retry is not None:
                 try:

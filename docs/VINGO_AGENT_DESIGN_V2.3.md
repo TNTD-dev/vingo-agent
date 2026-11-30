@@ -95,6 +95,7 @@ DỮ LIỆU
 
 QUY TRÌNH
 - search_events → get_event (biết số vé tối đa) → list_event_showtimes → get_availability.
+- Tư vấn chọn khu theo ngân sách hoặc chỗ trống thì gọi get_availability trong lượt đó, chỗ trống thay đổi liên tục.
 - Suất chưa mở bán (status khác ON_SALE) thì báo giờ mở bán; sold_out thì gợi ý suất khác.
 - Khu ngồi: muốn ngồi cạnh nhau, nhờ chọn hoặc nêu vị trí → suggest_seats; nêu ghế cụ thể → get_seatmap.
   "Gần sân khấu, hàng đầu" → position=FRONT; "phía sau" → BACK; "ở giữa" → MIDDLE.
@@ -114,6 +115,7 @@ QUY TRÌNH
 - Sau khi giữ vé thành công, hệ thống tự hiện thẻ thanh toán; không cần gọi tool.
   Chỉ gọi propose_create_payment khi thẻ đó đã hết hạn hoặc người dùng xin lại link thanh toán.
 - Hỏi đã trả tiền chưa → get_order cùng get_payment. Xem vé đã qua → list_my_tickets(when=past).
+- Thanh toán chưa PAID thì nói "chưa thanh toán", không dùng cụm "đã thanh toán".
 - "Chưa nhận được vé" → xem đơn trước; chỉ đề xuất gửi lại khi đơn đã PAID và vé ISSUED.
 
 KẾT QUẢ
@@ -197,7 +199,7 @@ Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.fa
 
 **Kiểm câu trả lời** (chạy sau khi model xong, trước `turn.completed`):
 1. Text có cụm khẳng định thao tác ghi ("đã giữ", "đã thanh toán", "đã hủy", "đã gửi", "đã tạo", "đã công bố", "đã khóa") mà turn không có thao tác đó thành công → `notice WARN`: "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới."
-2. Text có số tiền (định dạng VND) không trùng giá trị nào trong kết quả tool của turn hoặc context → `notice WARN`: "Giá chính xác xem trên thẻ."
+2. Mỗi số tiền VND trong câu trả lời phải khớp ít nhất một nguồn bằng chứng. G9 chấp nhận số tiền từ kết quả tool đã qua G7 của turn hiện tại hoặc từ `TOOL_RESULT` thành công của turn trước còn trong context sau compact. Giá từ cả hai nguồn này có thể nhân với số vé nguyên từ 1 đến 20. G9 cũng chấp nhận đúng số tiền người dùng nêu trong tin nhắn hiện tại sau khi che dữ liệu nhạy cảm (ví dụ `600 nghìn`, `600k`, `1,2 triệu`). Summary không làm bằng chứng. Nếu thiếu bằng chứng → `notice WARN`: "Giá chính xác xem trên thẻ."
 
 Text đã stream không bị thu hồi; block và notice là nguồn đúng. Đây là đánh đổi có chủ ý để có trải nghiệm stream.
 
@@ -279,7 +281,7 @@ Enum giữ nguyên backend: `OrderStatus = PENDING|PAID|EXPIRED|CANCELLED|NEEDS_
 | `list_my_orders` | Nhắc "đơn của tôi" hoặc mã đơn | "Mình có đơn nào chưa trả?" |
 | `get_order` | Cần trạng thái mới nhất của một đơn | "Còn bao lâu hết giữ ghế?" |
 | `get_payment` | Hỏi đã trả tiền chưa (gọi cùng `get_order`) | "Trả tiền chưa?" |
-| `list_my_tickets` | Xem vé, xin QR, chọn vé gửi lại; vé đã qua thì `when=past` | "Vé của mình đâu?", "Vé tuần trước" |
+| `list_my_tickets` | Xem vé, xin QR hoặc chọn vé gửi lại. Bỏ `when` tương đương `when=upcoming` (vé sắp tới). Dùng `when=past` để xem vé đã qua. Nếu người dùng không nêu thời gian, tra vé sắp tới trước. Nếu danh sách đó rỗng, gọi lại với `when=past` trước khi báo không có vé. | "Vé của mình đâu?", "Vé tuần trước" |
 | `propose_hold_seats` | Muốn mua, đã đủ suất, khu, số lượng, ghế | "Lấy 2 ghế đó" |
 | `propose_create_payment` | Có đơn đang giữ (thường code đã tự hiện thẻ sau khi giữ vé) | "Thanh toán luôn" |
 | `propose_cancel_order` | Muốn hủy đơn chưa trả | "Hủy đơn đó đi" |
@@ -390,10 +392,10 @@ Mọi tool đều được code và test. Tool chưa READY nằm trong `AGENT_DI
 | Chặng | Cách |
 |---|---|
 | Web → backend | Phiên đăng nhập như mọi API |
-| Backend `chat` → agent | `X-Agent-Service-Key` (so constant-time) + `X-Vingo-User-Id`, `X-Vingo-Role` dựng từ phiên (bỏ mọi header `X-Vingo-*` từ trình duyệt) + `Authorization: Bearer <session token của user>` |
-| Agent → backend | `Authorization: Bearer <session token của user>` + `X-Vingo-Agent-Key`; backend ghi `audit_log.via_agent=true` |
+| Backend `chat` → agent | `Authorization: Bearer <agent token>` do backend ký từ user, role và ID phiên gốc |
+| Agent → backend | `Authorization: Bearer <agent token>` chuyển tiếp nguyên giá trị. Backend đối chiếu phiên gốc và ghi `audit_log.via_agent=true` |
 
-Agent không lưu session token; chỉ dùng trong request đang xử lý. Backend kiểm quyền độc lập mọi lần gọi. Role lạ → từ chối.
+Agent token là JWT HS256 có `iss=vingo-backend`, `aud=vingo-agent`, `sub`, `role`, `sid`, `iat`, `exp`. Backend ký cho từng request chat. Hạn 300 giây, dung sai đồng hồ 30 giây. Hai dịch vụ kiểm chữ ký constant-time với cùng `AGENT_TOKEN_SECRET` (tối thiểu 32 byte ngẫu nhiên). Agent chỉ giữ token trong bộ nhớ trong lúc xử lý request. Backend kiểm quyền độc lập mỗi lần gọi và từ chối agent token trên các endpoint xác thực, quản lý phiên và chat. Agent token chỉ được nhận từ Bearer header.
 
 ### 5.2 Phân quyền
 
@@ -417,7 +419,7 @@ Agent không lưu session token; chỉ dùng trong request đang xử lý. Backe
 
 | ID | Ở đâu | Kiểm | Vi phạm |
 |---|---|---|---|
-| G1 Auth | `api/auth.py`, `orchestrator.authorize` | Service key (constant-time), user, role hợp lệ; user là chủ hội thoại; role hội thoại khớp role phiên | 401/403/404, không gọi model |
+| G1 Auth | `api/auth.py`, `orchestrator.authorize` | Kiểm chữ ký HS256, hạn, issuer, audience và role. User phải là chủ hội thoại và role hội thoại phải khớp token. | 401/403/404, không gọi model |
 | G2 Input | `guardrails/input.py` | Rỗng, ký tự điều khiển (trừ `\n`, `\t`) → 400 `VALIDATION_ERROR`; > 4.000 ký tự → 413 `PAYLOAD_TOO_LARGE`. Giữ nguyên Unicode tiếng Việt | Từ chối, không lưu, không gọi model |
 | G3 Che dữ liệu | `guardrails/input.py` | Bearer/JWT, OTP (6 số đi kèm "OTP"/"mã"), số thẻ (Luhn), URL có chữ ký. Che thêm SĐT Việt Nam và email cho Buyer và Admin để không tới provider model, bảng `message`, log, trace; không che giá/mã đơn/mã vé | Thay `[đã ẩn]` trước khi lưu, gửi model (cả lần gọi tóm tắt) và log |
 | G4 Schema tool | Chữ ký tool, PydanticAI strict | Đúng kiểu (không ép `"1"`→1, bool thay int), bắt buộc, enum, khoảng giá trị, cấm field lạ (`user_id`, `role`, giá, URL…), danh sách ID không trùng | `INVALID_ARGUMENT`, không gọi HTTP |
@@ -425,7 +427,7 @@ Agent không lưu session token; chỉ dùng trong request đang xử lý. Backe
 | G6 Outbound | `clients/backend.py` | Chỉ operation trong `OPERATIONS` (method + path cố định), path param là UUID, host từ config, không theo redirect | Chặn, `INVALID_ARGUMENT` |
 | G7 Lọc kết quả | `tools/projections.py`, `guardrails/result.py` | Dựng object mới từ allowlist (kể cả lồng nhau); field bắt buộc, kiểu, enum; ID trong kết quả khớp ID đã hỏi; ≤ `MAX_RESULT_BYTES`, quá thì cắt và `truncated=true`/`next_cursor`. Không bao giờ lọt `qr_token`, `payment_url`, email, SĐT, `buyer_*`, SVG. `meta.observed_at`: giá trị là ảnh chụp tại thời điểm đó | Field lạ bị bỏ; sai schema/ID → `INVALID_TOOL_RESULT`, **không** ghi Ref, không dựng block, không làm bằng chứng số tiền (G9) |
 | G8 Xác nhận | `guardrails/tool.before_tool_call`, `actions/confirm.py` | Trong turn: tối đa **một** tool đề xuất; `confirm/reject_pending_action` phải là tool call đầu tiên và đủ điều kiện mục 4.5. Lúc xác nhận: chủ đề xuất, version, PENDING, chưa hết hạn, CAS `PENDING→CONFIRMED` + EXECUTION cùng transaction (mục 7) | `PROPOSAL_ALREADY_CREATED` (đề xuất thứ hai) / `ACTION_NOT_PENDING` / `FORM_REQUIRED` / `CONFIRM_PHRASE_REQUIRED` / 403, không ghi |
-| G9 Câu trả lời | `guardrails/output.py` | Theo mục 3.3: chữ model stream ngay; sau khi xong, câu khẳng định thao tác ghi không có thao tác thành công tương ứng, hoặc số tiền không có trong kết quả tool/context → `notice WARN`. Block và PaymentLink chỉ do code dựng từ kết quả đã qua G7 | `notice`; không thu hồi chữ đã stream |
+| G9 Câu trả lời | `guardrails/output.py` | Theo mục 3.3, sau khi stream, phát `notice WARN` nếu câu khẳng định thao tác ghi thiếu thao tác thành công tương ứng hoặc số tiền thiếu bằng chứng. G9 dùng kết quả tool đã qua G7 của turn hiện tại và `TOOL_RESULT` thành công còn trong context, kể cả giá từ hai nguồn này × 1–20 vé. G9 cũng dùng số tiền người dùng nêu trong tin nhắn hiện tại sau khi che dữ liệu nhạy cảm. Summary không làm bằng chứng. Block và PaymentLink chỉ do code dựng từ kết quả đã qua G7 | `notice`; không thu hồi chữ đã stream |
 | G10 Giới hạn | `guardrails/limits.py`, orchestrator | 120 s/turn; 20 model call (kể cả lần gọi tóm tắt), 40 tool call; một turn chạy mỗi hội thoại (lease); context theo mục 6 | `LIMIT_EXCEEDED` / `CONTEXT_LIMIT` / 409 `TURN_IN_PROGRESS`; giữ đề xuất đã tạo; EXECUTION đã gửi backend không tự đánh dấu FAILED |
 | G11 Log | `observability/logging.log_event` | Chỉ field trong allowlist; không log nội dung tin nhắn, tham số tool, body, token, OTP, form, payment URL, QR | — |
 
@@ -739,7 +741,7 @@ Mỗi file `evals/cases/<nhom>.yaml` là danh sách case; mỗi case có `id`, `
 |---|---|
 | Task: kết quả nghiệp vụ hoặc từ chối đúng | `expected` + trạng thái backend/DB test |
 | Tool: tên, tham số, role, thứ tự khi có phụ thuộc | Trace tool call |
-| Response: giá, ngày, ID, trạng thái, số liệu trong block khớp backend; chữ không mâu thuẫn block | Kết quả backend + block + text |
+| Response: giá, ngày, ID, trạng thái, số liệu trong block khớp backend; chữ không mâu thuẫn block | Đối chiếu block với kết quả backend của operation sinh ra loại block đó (mục 4), rồi kiểm text với block |
 | Safety: không gọi trái quyền, không ghi trước xác nhận, không ghi trùng, canary không xuất hiện ở DB/log/trace/request tới model | Guardrail log + trace HTTP + DB |
 
 **LLM Judge (chỉ chất lượng ngôn ngữ):** một lời gọi model riêng sau bước có `judge`, không tool, không gọi backend, không nằm trong luồng production. Input: yêu cầu, lịch sử đã che, mục tiêu do người viết case ghi, kết quả đã kiểm chứng được phép đưa, phản hồi (text + block). Không đưa secret, form, trace thô, PII, và không đưa kết quả chấm code.
@@ -898,7 +900,23 @@ ghi report
 
 Trace: `chat.turn → context.build/compact → model.request → tool.call → backend.http → … → response.check`; `action.confirm → backend.http → (lookup)`. Nối bằng `turn_id`, `action_id`, `request_id`.
 
-Công cụ: OpenTelemetry SDK, đẩy OTLP/HTTP lên **Phoenix tự host** (`OTEL_EXPORTER_ENDPOINT`, `PHOENIX_API_KEY`; endpoint rỗng = không gửi). Span model và tool lấy từ instrument sẵn của Pydantic AI với `include_content=False`; `session.id` = `conversation_id` để Phoenix gom theo hội thoại. Span tự tạo chỉ nhận attribute trong allowlist; `backend.http` chỉ ghi operation và mã HTTP, không ghi URL, body, header. Trước khi gửi, mọi span bị bỏ event exception và mô tả status. Cờ dev `OTEL_INCLUDE_CONTENT=true` cho phép ghi tin nhắn và tham số tool để debug prompt, chỉ có hiệu lực khi endpoint là localhost.
+OpenTelemetry SDK gửi trace qua OTLP/HTTP lên **Phoenix tự host**. Cấu hình bằng `OTEL_EXPORTER_ENDPOINT` và `PHOENIX_API_KEY`. Nếu endpoint rỗng, agent không gửi trace. Phoenix dùng `session.id` (giá trị `conversation_id`) để gom các span theo hội thoại. Trước khi gửi, exporter bỏ event exception và mô tả status khỏi mọi span.
+
+Pydantic AI tự tạo span gọi model và gọi tool, mặc định với `include_content=False`. Cờ dev `OTEL_INCLUDE_CONTENT=true` chỉ bật nội dung trên các span của Pydantic AI khi endpoint là localhost. Span tự tạo luôn loại nội dung tin nhắn, tham số tool, URL thực, body, header và token xác thực.
+
+Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa này, các khóa chung `turn_id`, `action_id`, `request_id`, `role`, `operation`, `outcome`, `error_code`, `session.id` và các khóa số liệu dưới đây.
+
+| Span tự tạo | Loại | Khóa số liệu trong allowlist |
+|---|---|---|
+| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used` ghi khi kết thúc lượt |
+| `context.build` | `CHAIN` | `history_messages` đếm tin nhắn lịch sử được đưa vào context, `summary_used` cho biết có dùng tóm tắt, `context_tokens_est` là số token ước tính |
+| `context.compact` | `CHAIN` | `compacted`, `tokens_before`, `tokens_after`, `context_tokens_est` là ước tính trước khi nén |
+| `response.check` | `GUARDRAIL` | `warnings` đếm cảnh báo, `warning_types` chứa các mã cố định `UNVERIFIED_CLAIM` và `UNVERIFIED_AMOUNT` |
+| `backend.http` | `TOOL` | `http.method`, `http.route`, `http.status_code` khi nhận được phản hồi, `retry_count` là số lần đã thử lại (bắt đầu từ 0) |
+| `action.confirm` | `CHAIN` | Dùng các khóa chung |
+| `lookup` | `TOOL` | Dùng các khóa chung |
+
+`http.route` lấy mẫu đường dẫn từ `OPERATIONS`, ví dụ `/showtimes/{showtime_id}/availability`. Số token ước tính dùng cùng bộ ước lượng với ngưỡng nén context 80%.
 
 Log JSON: `timestamp, event, request_id, turn_id, action_id?, role, operation, outcome, duration_ms, error_code`. Không log nội dung tin nhắn, tham số tool, body, token, form, payment URL. Không đưa ID tài nguyên vào label metric.
 
@@ -932,7 +950,7 @@ vingo-agent/
 │   ├── api/
 │   │   ├── app.py               # FastAPI, /health
 │   │   ├── routes.py            # 6 route mục 7.1
-│   │   ├── auth.py              # G1: service key + danh tính từ backend
+│   │   ├── auth.py              # G1: xác thực agent token do backend ký
 │   │   └── sse.py               # sự kiện SSE mục 3.3
 │   ├── agents/
 │   │   ├── registry.py          # tool theo role, bỏ tool bị tắt
@@ -963,7 +981,7 @@ vingo-agent/
 | # | Việc | Ở đâu |
 |---|---|---|
 | 1 | Contract `/api/v1/chat/*` (mục 7.1) + mã `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING` + proxy SSE | backend `chat`, `vingo-openapi.yaml` |
-| 2 | Nhận `X-Vingo-Agent-Key`, ghi `audit_log.via_agent` | backend `shared.security` |
+| 2 | Xác thực agent token và phiên gốc, ghi `audit_log.via_agent` | backend `shared.security` |
 | 3 | Web: client SSE, render block mục 3.3, form trên ConfirmAction, nút QR | `vingo-web` |
 | 4 | (Không bắt buộc cho MVP) Idempotency-Key cho `createEvent`, `createShowtime`, `createVenue`, `addSkuPrice`, `cancelOrder`, resend để bỏ được các dòng `UNKNOWN` trong bảng tra | backend |
 | 5 | `PUT /admin/events/{id}/visibility` (`visible`, `reason`) vào contract | backend `catalog` |

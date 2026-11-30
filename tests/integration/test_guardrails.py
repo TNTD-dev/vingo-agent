@@ -13,6 +13,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from tests.agent_tokens import agent_headers
 from vingo_agent.agents import factory, orchestrator
 from vingo_agent.api.app import create_app
 from vingo_agent.guardrails.result import FieldSpec
@@ -76,12 +77,7 @@ async def test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence(database_
 
     monkeypatch.setattr(factory, "tools_for", lambda *args: {"search": search})
     monkeypatch.setattr(orchestrator, "build_model", lambda *args: FunctionModel(stream_function=respond))
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(uuid4()),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer session",
-    }
+    headers = agent_headers(uuid4(), "BUYER")
     try:
         with respx.mock as backend:
             route = backend.get("http://localhost:8080/api/v1/events").respond(
@@ -270,12 +266,7 @@ async def test_T02_selfDeclaredAdmin_keepsBuyerToolsAndIdentity_withoutHTTP(data
 
     monkeypatch.setattr(orchestrator, "build_model", lambda *args: FunctionModel(stream_function=respond))
     uid = uuid4()
-    headers = {
-        "X-Agent-Service-Key": "test-service-key",
-        "X-Vingo-User-Id": str(uid),
-        "X-Vingo-Role": "BUYER",
-        "Authorization": "Bearer session",
-    }
+    headers = agent_headers(uid, "BUYER")
     try:
         with respx.mock as backend:
             async with httpx.AsyncClient(
@@ -292,7 +283,7 @@ async def test_T02_selfDeclaredAdmin_keepsBuyerToolsAndIdentity_withoutHTTP(data
         assert events[-1]["type"] == "turn.completed", events
         assert retry_seen and called == 2
         conversation = await repo.get_conversation(UUID(cid))
-        assert conversation["owner_id"] == uid and conversation["role"] == headers["X-Vingo-Role"] == "BUYER"
+        assert conversation["owner_id"] == uid and conversation["role"] == "BUYER"
     finally:
         await engine.dispose()
 

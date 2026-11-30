@@ -18,7 +18,7 @@ flowchart LR
 ```
 
 - **Dịch vụ nội bộ.** Chỉ module `chat` của vingo-backend gọi vào. Web không gọi trực tiếp.
-- **Backend là nguồn sự thật.** Agent đọc và ghi nghiệp vụ qua REST `/api/v1` bằng session token của user, nên backend kiểm quyền mọi lần gọi.
+- **Backend là nguồn sự thật.** Agent đọc và ghi nghiệp vụ qua REST `/api/v1` bằng agent token gắn với phiên của người dùng, nên backend kiểm quyền mọi lần gọi.
 - **Model không ghi nghiệp vụ.** Tool ghi chỉ tạo *đề xuất*. User xác nhận bằng nút trên thẻ hoặc nhắn đồng ý thì code thực thi đúng payload đã lưu, không qua model.
 - **Lưu trữ riêng.** Hội thoại, đề xuất, lịch sử thực thi và file SVG tạm nằm ở schema Postgres `agent`.
 - **Model dự phòng.** GPT-6 Luna lỗi (timeout, 5xx, 429) trước khi trả chữ thì tự chuyển sang DeepSeek V4.1 Flash.
@@ -43,8 +43,7 @@ flowchart LR
 
    | Biến | Ý nghĩa |
    |---|---|
-   | `AGENT_SERVICE_KEY` | Khoá backend dùng khi gọi agent (header `X-Agent-Service-Key`); phải giống cấu hình backend |
-   | `AGENT_TO_BACKEND_KEY` | Khoá agent gửi lên backend (header `X-Vingo-Agent-Key`), để backend ghi `via_agent` |
+   | `AGENT_TOKEN_SECRET` | Bí mật ngẫu nhiên tối thiểu 32 byte, dùng chung với backend để ký và kiểm agent token HS256 |
    | `OPENAI_API_KEY` | Key cho model chính `openai:gpt-6-luna` |
    | `DEEPSEEK_API_KEY` | Key cho model dự phòng `deepseek:deepseek-flash`; để trống thì chỉ dùng model chính |
    | `DATABASE_URL` | Mặc định trỏ Postgres local, role `vingo_agent` |
@@ -73,7 +72,7 @@ flowchart LR
 
 ## API nội bộ
 
-Mọi route dưới `/internal/v1` yêu cầu header `X-Agent-Service-Key`, `X-Vingo-User-Id`, `X-Vingo-Role` và `Authorization: Bearer <session token>`, đều do backend gắn.
+Mọi route dưới `/internal/v1` yêu cầu `Authorization: Bearer <agent token>`. Backend ký token cho mỗi request chat, hạn 5 phút. Agent chuyển tiếp nguyên token khi gọi API nghiệp vụ.
 
 | Route | Việc |
 |---|---|
