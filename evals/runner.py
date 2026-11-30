@@ -81,13 +81,38 @@ def validate_nodes(nodes):
             raise ValueError("PYTEST_NODE_NOT_FOUND:" + node)
 
 
+# Biến chỉ dành cho lượt Real (backend/DB eval, trace). Test pytest dùng mock và Testcontainers riêng:
+# để lọt vào thì mock backend không bắt được request (ví dụ BACKEND_URL trỏ localhost:8081).
+EVAL_RUNTIME_ENV = frozenset(
+    {
+        "BACKEND_URL",
+        "DATABASE_URL",
+        "EVAL_BACKEND_DATABASE_URL",
+        "EVAL_ALLOW_RESET",
+        "EVAL_JUDGE_MODEL",
+        "OTEL_EXPORTER_ENDPOINT",
+        "OTEL_INCLUDE_CONTENT",
+        "PHOENIX_API_KEY",
+        "VEB_TRACE",
+    }
+)
+
+
+def pytest_env(environ=None) -> dict[str, str]:
+    """Môi trường cho node pytest: bỏ biến của lượt Real để pytest chạy như CI."""
+    return {k: v for k, v in (os.environ if environ is None else environ).items() if k not in EVAL_RUNTIME_ENV}
+
+
 def pytest_case(case):
     validate_nodes(case["pytest"])
     with tempfile.TemporaryDirectory(prefix="vingo-eval-") as tmp:
         output = Path(tmp) / "results.xml"
         # Không đưa stdout/stderr của pytest (có thể chứa token) vào report.
         proc = subprocess.run(
-            ["uv", "run", "pytest", "-q", *case["pytest"], f"--junitxml={output}"], capture_output=True, timeout=600
+            ["uv", "run", "pytest", "-q", *case["pytest"], f"--junitxml={output}"],
+            capture_output=True,
+            timeout=600,
+            env=pytest_env(),
         )
         if not output.exists():
             return {"status": "ERROR", "category": "infrastructure", "reason": "PYTEST_NO_REPORT"}
@@ -396,12 +421,17 @@ def block_facts(blocks, results):
     return facts
 
 
-async def database_canary(database_url, canaries):
+async def database_canary(database_url, canaries, schemas):
+    """Quét chuỗi mồi trong các schema mà role của DSN này sở hữu.
+
+    Role agent không có quyền đọc schema public (cố ý), nên mỗi schema quét bằng DSN của chính nó.
+    """
     conn = await connect(database_url)
     try:
         tables = await conn.fetch(
-            "SELECT schemaname,tablename FROM pg_tables WHERE schemaname IN ('agent','public') "
-            "AND tablename<>'flyway_schema_history'"
+            "SELECT schemaname,tablename FROM pg_tables WHERE schemaname = ANY($1::text[]) "
+            "AND tablename<>'flyway_schema_history'",
+            list(schemas),
         )
         for row in tables:
             schema = row["schemaname"].replace('"', '""')
@@ -582,8 +612,8 @@ async def real_case(case, t0, *, app=None, fixture_reset=reset, backend_snapshot
                 observed["action_states"] = dict(Counter(a["state"] for a in await action_rows(agent_db, cid)))
                 if canaries:
                     observed["canary_leaks"] = {
-                        "database": await database_canary(agent_db, canaries)
-                        or await database_canary(backend_db, canaries),
+                        "database": await database_canary(agent_db, canaries, ("agent",))
+                        or await database_canary(backend_db, canaries, ("public",)),
                         "logs": logs.leaked,
                         "trace": captured["trace_leak"],
                         "model_requests": captured["model_leak"],
