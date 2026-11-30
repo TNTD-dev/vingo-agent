@@ -9,12 +9,21 @@ import pytest
 import respx
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
+from evals import runner as runner_module
 from evals.case_io import load_cases, render, time_variables
 from evals.coverage import check_coverage
 from evals.evaluators import evaluate, response
 from evals.fixtures import ALIASES, BUSINESS_TABLES, check_reset
 from evals.judge import calibrate, judge, safe_payload
-from evals.runner import block_facts, real_case, step_actions, summarize, validate_nodes
+from evals.runner import (
+    block_facts,
+    database_canary,
+    pytest_env,
+    real_case,
+    step_actions,
+    summarize,
+    validate_nodes,
+)
 from tests.unit.test_buyer_read import event
 from vingo_agent.agents import orchestrator
 from vingo_agent.api.app import create_app
@@ -346,6 +355,42 @@ async def test_runner_callsAsgi_withFunctionModelAndFakeBackend(turn_env, monkey
         assert result["steps"][0]["http"][0]["method"] == "GET"
         assert result["steps"][0]["tool_names"] == ["search_events"]
         assert isinstance(result["steps"][0]["first_text_s"], float)
+
+
+def test_pytestEnv_dropsRealRunVariables_keepsTheRest():
+    environ = {
+        "BACKEND_URL": "http://localhost:8081/api/v1",
+        "DATABASE_URL": "postgresql+asyncpg://x@localhost/vingo_eval",
+        "EVAL_BACKEND_DATABASE_URL": "postgresql://x@localhost/vingo_eval",
+        "EVAL_ALLOW_RESET": "1",
+        "OTEL_EXPORTER_ENDPOINT": "http://localhost:6006",
+        "OTEL_INCLUDE_CONTENT": "true",
+        "PATH": "/usr/bin",
+        "HOME": "/home/x",
+    }
+    assert pytest_env(environ) == {"PATH": "/usr/bin", "HOME": "/home/x"}
+
+
+async def test_databaseCanary_scansOnlySchemasGiven(monkeypatch):
+    calls = []
+
+    class Conn:
+        async def fetch(self, sql, *args):
+            calls.append(args)
+            return [{"schemaname": "agent", "tablename": "message"}]
+
+        async def fetchval(self, sql, *args):
+            return False
+
+        async def close(self):
+            pass
+
+    async def connect(url):
+        return Conn()
+
+    monkeypatch.setattr(runner_module, "connect", connect)
+    assert await database_canary("postgresql://agent@x/vingo_eval", ["canary"], ("agent",)) is False
+    assert calls == [(["agent"],)]
 
 
 def test_coverage_detectsMissingMapping_andInvalidAssertion(tmp_path):
