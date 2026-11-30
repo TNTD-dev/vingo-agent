@@ -179,7 +179,6 @@ def request():
         "permanent",
         "both",
         "tool",
-        "disabled",
         "replay",
         "limit",
         "disconnect",
@@ -197,7 +196,6 @@ async def test_fallback_midStream(turn_env, monkeypatch, caplog, mode):
     monkeypatch.setattr(factory, "record_model_fallback", lambda model, reason: metrics.append((model, reason)))
     caplog.set_level("INFO", logger=factory.__name__)
     principal, cid, tid, mocks = turn_env
-    monkeypatch.setenv("AGENT_MID_STREAM_FALLBACK", str(mode != "disabled"))
     if mode == "limit":
         monkeypatch.setenv("MAX_MODEL_CALLS", "1")
     calls, tool_calls = [], []
@@ -244,7 +242,7 @@ async def test_fallback_midStream(turn_env, monkeypatch, caplog, mode):
     req = request()
     events = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
     resets = [event for event in events if event.type == "text.reset"]
-    if mode in {"permanent", "disabled", "limit"}:
+    if mode in {"permanent", "limit"}:
         assert not resets
         assert [name for name, _ in calls] == ["primary"]
         assert events[-1].type == "turn.failed"

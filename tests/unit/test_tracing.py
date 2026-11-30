@@ -95,8 +95,6 @@ async def traced_turn(turn_env, monkeypatch, respx_mock, *, fallback=False, mid_
     model = FunctionModel(stream_function=respond)
     if fallback:
         model = factory.build_model(FunctionModel(stream_function=fail), model)
-    if mid_stream:
-        monkeypatch.setenv("AGENT_MID_STREAM_FALLBACK", "true")
     monkeypatch.setattr(o, "build_model", lambda *a: model)
     monkeypatch.setattr(o, "build_agent", lambda role, model, **kw: Agent(model, deps_type=TurnDeps, tools=[search]))
     request = SendMessageRequest(command_id=uuid4(), text=SECRET)

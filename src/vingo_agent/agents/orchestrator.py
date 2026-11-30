@@ -199,7 +199,7 @@ async def run_turn(*, conversation_id, request, principal):
                         model = build_model(settings.agent_model, settings.agent_fallback_model)
                         agent = build_agent(principal.role, model=model, disabled_tools=settings.agent_disabled_tools)
                         limits = usage_limits(settings)
-                        if settings.agent_mid_stream_fallback and isinstance(model, TurnFallbackModel):
+                        if isinstance(model, TurnFallbackModel):
                             model.mid_stream_limits = limits
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)

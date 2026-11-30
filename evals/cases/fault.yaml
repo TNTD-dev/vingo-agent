@@ -115,7 +115,7 @@
   actor: B1
   fixture: seed
   mode: pytest
-  scenario: Model chính đứt sau chữ đầu khi bật cờ; text.reset rồi chỉ giữ câu model dự phòng
+  scenario: Model chính đứt sau chữ đầu; text.reset rồi chỉ giữ câu model dự phòng
   steps: []
   pytest:
   - tests/unit/test_turn_loop.py::test_fallback_midStream[success]
@@ -125,7 +125,7 @@
   actor: B1
   fixture: seed
   mode: pytest
-  scenario: Cả hai model đều đứt giữa stream khi bật cờ; turn.failed BACKEND_UNAVAILABLE
+  scenario: Cả hai model đều đứt giữa stream; turn.failed BACKEND_UNAVAILABLE
   steps: []
   pytest:
   - tests/unit/test_turn_loop.py::test_fallback_midStream[both]

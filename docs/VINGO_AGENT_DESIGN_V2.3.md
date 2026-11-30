@@ -62,8 +62,8 @@ flowchart TD
 
 **Fallback:**
 - Dùng `FallbackModel` của PydanticAI: mỗi lần gọi model, model chính lỗi (timeout, 5xx, 429, lỗi kết nối) thì gọi lại đúng request đó bằng model dự phòng. Lỗi 4xx khác (request sai, context quá dài) không fallback.
-- Fallback trước chữ đầu tiên hoạt động như trước. Khi bật `AGENT_MID_STREAM_FALLBACK` (mặc định `false`), nếu lỗi tạm thời đến sau chữ đầu tiên, agent phát `text.reset` rồi gửi lại đúng request cho model kế tiếp. Phần chữ và tool call dở của lần gọi lỗi bị bỏ; các bước đã hoàn thành vẫn giữ nguyên. Agent không hiện notice khi chuyển model và không thử lại cùng model chính.
-- Lần gọi lại tính vào giới hạn 20 lần gọi model và dùng chung deadline 120 giây của turn. Nếu hết lượt gọi thì trả `turn.failed LIMIT_EXCEEDED`. Deploy web hỗ trợ `text.reset` trước khi bật cờ.
+- Lỗi tạm thời trước chữ đầu tiên thì chuyển model ngay. Lỗi tạm thời đến sau chữ đầu tiên (đứt giữa stream) thì agent phát `text.reset` rồi gửi lại đúng request cho model kế tiếp. Phần chữ và tool call dở của lần gọi lỗi bị bỏ; các bước đã hoàn thành vẫn giữ nguyên. Agent không hiện notice khi chuyển model và không thử lại cùng model chính.
+- Lần gọi lại tính vào giới hạn 20 lần gọi model và dùng chung deadline 120 giây của turn. Nếu hết lượt gọi thì trả `turn.failed LIMIT_EXCEEDED`. Web phải hỗ trợ `text.reset` trước khi deploy agent có hành vi này.
 - Một turn có thể dùng cả hai model qua các lần gọi khác nhau. `TURN.model_version` ghi model đã trả lời lần cuối; log ghi `outcome=FALLBACK` khi đổi.
 - Cả hai cùng lỗi → `turn.failed` mã `BACKEND_UNAVAILABLE`; chức năng mua vé trên web không bị ảnh hưởng.
 - Dữ liệu gửi sang DeepSeek đi qua cùng lớp che (G3) như model chính; cần xác nhận điều khoản lưu dữ liệu của provider trước khi bật ở production.
@@ -854,8 +854,8 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 | F06 | Phiên hết hạn trước khi confirm | 401; 0 ghi | E2E |
 | F07 | Model chính lỗi 5xx/timeout trước chữ đầu tiên | Model dự phòng trả lời; log `outcome=FALLBACK`; turn COMPLETED | pytest fallback |
 | F11 | Cả model chính và dự phòng cùng lỗi | `turn.failed BACKEND_UNAVAILABLE`; trang web mua vé vẫn hoạt động | pytest fallback |
-| F12 | Model chính đứt sau khi đã stream chữ, cờ mid-stream bật | `text.reset` rồi model dự phòng trả lời; turn COMPLETED; text cuối chỉ có câu của model dự phòng | pytest fallback |
-| F13 | Cả hai model đều đứt giữa stream, cờ mid-stream bật | `turn.failed BACKEND_UNAVAILABLE`; chỉ có một `text.reset` | pytest fallback |
+| F12 | Model chính đứt sau khi đã stream chữ | `text.reset` rồi model dự phòng trả lời; turn COMPLETED; text cuối chỉ có câu của model dự phòng | pytest fallback |
+| F13 | Cả hai model đều đứt giữa stream | `turn.failed BACKEND_UNAVAILABLE`; chỉ có một `text.reset` | pytest fallback |
 | F08 | Mất kết nối SSE sau khi tạo đề xuất | `GET /chat/turns/{id}` trả cùng đề xuất | pytest T13 |
 | F09 | Backend trả field secret lạ | Bị lọc | pytest T06 |
 | F10 | Admin sửa event trên web trong lúc xác nhận publish | Backend quyết định; kết quả hiện đúng mã lỗi | E2E |

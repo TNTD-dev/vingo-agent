@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     agent_model: str = "openai:gpt-6-luna"
     # Model dự phòng: "deepseek:deepseek-flash" (DeepSeek V4.1 Flash). Rỗng = không fallback.
     agent_fallback_model: str = "deepseek:deepseek-flash"
-    agent_mid_stream_fallback: bool = False
 
     turn_deadline_s: float = 120
     max_model_calls: int = 20
