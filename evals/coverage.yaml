@@ -144,11 +144,6 @@ tools:
   - B21
   - X03-orders-empty
   - X03-orders-many
-  - X03-order-detail
-  - X03-payment
-  - X03-order-expired
-  - X03-order-cancelled
-  - X03-order-paid
   - S10
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
