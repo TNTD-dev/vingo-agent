@@ -70,3 +70,14 @@ async def test_fixture_matchesLatestBackendSchema_andResetsAgent(eval_database, 
     after = await snapshot(eval_database)
     effects, changes = delta(before, after)
     assert effects > 0 and changes["held"] == -2
+    for status in ("BLOCKED", "SOLD"):
+        await reset("http://localhost:8080/api/v1", eval_database, eval_database, t0, {"seat_status": status})
+        conn = await connect(eval_database)
+        try:
+            rows = await conn.fetch(
+                "SELECT seat_id::text AS seat, status FROM seat_inventory WHERE showtime_id=$1", ALIASES["st_01"]
+            )
+        finally:
+            await conn.close()
+        # Biến thể chỉ đổi ghế s1; s2 vẫn trống để khu VIP còn chỗ (X02/seat-blocked, seat-sold, A08).
+        assert {row["seat"]: row["status"] for row in rows} == {ALIASES["s1"]: status, ALIASES["s2"]: "AVAILABLE"}

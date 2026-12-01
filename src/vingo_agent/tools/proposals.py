@@ -22,7 +22,7 @@ from vingo_agent.schemas.blocks import ConfirmAction
 from vingo_agent.schemas.chat import Role
 from vingo_agent.tools import projections
 from vingo_agent.tools.admin_read import _operations_admin, _operations_read
-from vingo_agent.tools.base import ToolError, TurnDeps, fail, ok, require_ref
+from vingo_agent.tools.base import OrderRef, ToolError, TurnDeps, fail, ok, require_ref, resolve_order
 from vingo_agent.tools.blocks import catalog_change_rows
 from vingo_agent.tools.catalog import (
     PriceTierInput,
@@ -204,7 +204,8 @@ async def propose_hold_seats(
     return {"path": path, "body": body}, display, datetime.now(UTC) + pending.HOLD_TTL
 
 
-async def _pending_order(deps, order_id):
+async def _pending_order(deps, order):
+    order_id = await resolve_order(deps, order)
     await require_ref(deps, "ORDER", order_id)
     path = {"order_id": str(order_id)}
     order = await _buyer_read(deps.backend, "getOrder", path=path, requested={"order_id": order_id})
@@ -216,9 +217,10 @@ async def _pending_order(deps, order_id):
 
 
 @_buyer_proposal(Operation.CREATE_PAYMENT)
-async def propose_create_payment(ctx: RunContext[TurnDeps], order_id: UUID) -> dict:
-    """Đề xuất thanh toán đơn PENDING; thẻ có form người mua. Hạn = thời gian giữ ghế còn lại. → createPayment"""
-    path, order, expires_at = await _pending_order(ctx.deps, order_id)
+async def propose_create_payment(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
+    """Đề xuất thanh toán đơn PENDING theo mã đơn (EV0001); thẻ có form người mua điền họ tên, email, SĐT còn thiếu.
+    Hạn = thời gian giữ ghế còn lại. → createPayment"""
+    path, order, expires_at = await _pending_order(ctx.deps, order)
     if expires_at <= datetime.now(UTC):
         raise ToolError("HOLD_EXPIRED")
     display = payment_display(order["code"], order["event_title"], order["total_amount"], order["expires_at"])
@@ -226,9 +228,9 @@ async def propose_create_payment(ctx: RunContext[TurnDeps], order_id: UUID) -> d
 
 
 @_buyer_proposal(Operation.CANCEL_ORDER)
-async def propose_cancel_order(ctx: RunContext[TurnDeps], order_id: UUID) -> dict:
-    """Đề xuất hủy đơn PENDING và nhả ghế. → cancelOrder"""
-    path, order, expires_at = await _pending_order(ctx.deps, order_id)
+async def propose_cancel_order(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
+    """Đề xuất hủy đơn PENDING theo mã đơn (EV0001) và nhả ghế. → cancelOrder"""
+    path, order, expires_at = await _pending_order(ctx.deps, order)
     now = datetime.now(UTC)
     if expires_at <= now:
         expires_at = now + timedelta(minutes=1)

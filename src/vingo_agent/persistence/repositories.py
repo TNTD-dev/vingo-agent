@@ -192,6 +192,38 @@ async def has_ref(conversation_id, resource_type, resource_id):
         ).first() is not None
 
 
+async def set_ref_codes(conversation_id, resource_type, codes):
+    """Gắn mã hiển thị (viết hoa) cho Ref đã có, ví dụ mã đơn EV0001 cho Ref ORDER."""
+    if not codes:
+        return
+    async with transaction() as conn:
+        for resource_id, code in codes.items():
+            await conn.execute(
+                update(m.resource_ref)
+                .where(
+                    m.resource_ref.c.conversation_id == conversation_id,
+                    m.resource_ref.c.resource_type == resource_type,
+                    m.resource_ref.c.resource_id == resource_id,
+                )
+                .values(code=code)
+            )
+
+
+async def find_ref_by_code(conversation_id, resource_type, code):
+    """ID của Ref mang mã này trong hội thoại; không có hoặc mã trùng nhiều Ref thì None."""
+    async with transaction() as conn:
+        rows = (
+            await conn.execute(
+                select(m.resource_ref.c.resource_id).where(
+                    m.resource_ref.c.conversation_id == conversation_id,
+                    m.resource_ref.c.resource_type == resource_type,
+                    m.resource_ref.c.code == code,
+                )
+            )
+        ).all()
+    return rows[0][0] if len(rows) == 1 else None
+
+
 async def add_refs(conversation_id, resource_type, ids):
     if not ids:
         return

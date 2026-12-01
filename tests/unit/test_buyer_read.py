@@ -32,10 +32,21 @@ async def ctx(monkeypatch):
     allowed = {("EVENT", EVENT), ("SHOWTIME", SHOW), ("ZONE", ZONE), ("ORDER", ORDER)}
     has = AsyncMock(side_effect=lambda conv, kind, value: conv == deps.conversation_id and (kind, value) in allowed)
     add = AsyncMock()
+    codes = AsyncMock()
     monkeypatch.setattr(base.repositories, "has_ref", has)
     monkeypatch.setattr(base.repositories, "add_refs", add)
+    monkeypatch.setattr(base.repositories, "set_ref_codes", codes)
+    monkeypatch.setattr(
+        base.repositories,
+        "find_ref_by_code",
+        AsyncMock(
+            side_effect=lambda conv, kind, code: (
+                ORDER if (conv, kind, code) == (deps.conversation_id, "ORDER", "O1") else None
+            )
+        ),
+    )
     try:
-        yield SimpleNamespace(deps=deps, has=has, add=add)
+        yield SimpleNamespace(deps=deps, has=has, add=add, codes=codes)
     finally:
         await deps.backend.aclose()
 
@@ -425,7 +436,7 @@ async def test_listMyOrders_preservesCursorAndRecordsOrderAndShowtime(ctx, respx
 
 async def test_getOrder_preservesModelSeatNumber_buildsSummary(ctx, respx_mock):
     respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=order())
-    result = await buyer_read.get_order(ctx, ORDER)
+    result = await buyer_read.get_order(ctx, "O1")
     assert success(ctx, result, "getOrder", refs=[("SHOWTIME", [SHOW])], block=blocks.OrderSummary) == order_view()
     assert payload(ctx) == {
         "type": "OrderSummary",
@@ -447,7 +458,7 @@ async def test_orderReads_preserveStandingQuantityAndUnitPrice(ctx, respx_mock, 
     expected = [line | {"price": PRICE}]
     if operation == "getOrder":
         respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=raw)
-        result = await buyer_read.get_order(ctx, ORDER)
+        result = await buyer_read.get_order(ctx, "O1")
         data = success(ctx, result, operation, refs=[("SHOWTIME", [SHOW])], block=blocks.OrderSummary)
         assert payload(ctx)["items"] == expected
         assert payload(ctx)["total_amount"] == 3 * PRICE
@@ -463,13 +474,13 @@ async def test_orderReads_preserveStandingQuantityAndUnitPrice(ctx, respx_mock, 
 async def test_getOrder_rejectsMissingOrInvalidQuantity(ctx, respx_mock, fields):
     raw = order() | {"items": [{"zone": "GA", "unit_price": PRICE, **fields}]}
     respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=raw)
-    result = await buyer_read.get_order(ctx, ORDER)
+    result = await buyer_read.get_order(ctx, "O1")
     failure(ctx, result, "getOrder", "INVALID_TOOL_RESULT")
 
 
 async def test_getPayment_returnsOpenWithoutPaymentUrl(ctx, respx_mock):
     respx_mock.get(f"{URL}/orders/{ORDER}/payment").respond(json=payment())
-    result = await buyer_read.get_payment(ctx, ORDER)
+    result = await buyer_read.get_payment(ctx, "O1")
     view = {"order_id": str(ORDER), "status": "OPEN", "amount": PRICE, "expires_at": END}
     assert success(ctx, result, "getPayment", block=blocks.PaymentStatus) == view
     assert payload(ctx) == {"type": "PaymentStatus", **view}
@@ -477,14 +488,14 @@ async def test_getPayment_returnsOpenWithoutPaymentUrl(ctx, respx_mock):
 
 async def test_getPayment_doesNotTreatNon404AsMissingPayment(ctx, respx_mock):
     respx_mock.get(f"{URL}/orders/{ORDER}/payment").respond(403, json={"code": "FORBIDDEN", "detail": "NOT_FOUND"})
-    result = await buyer_read.get_payment(ctx, ORDER)
+    result = await buyer_read.get_payment(ctx, "O1")
     failure(ctx, result, "getPayment", "FORBIDDEN")
 
 
 @pytest.mark.parametrize("body", [{"code": "NOT_FOUND", "detail": "Đơn không tồn tại"}, {}])
 async def test_getPayment_returnsNoneWithoutBlock_onAny404(ctx, respx_mock, body):
     respx_mock.get(f"{URL}/orders/{ORDER}/payment").respond(404, json=body)
-    result = await buyer_read.get_payment(ctx, ORDER)
+    result = await buyer_read.get_payment(ctx, "O1")
     ctx.has.assert_awaited_once_with(ctx.deps.conversation_id, "ORDER", ORDER)
     assert success(ctx, result, "getPayment") == {"order_id": str(ORDER), "status": "NONE"}
 
@@ -524,8 +535,8 @@ async def test_listMyTickets_recordsOnlyTicketId_andWithholdsQr(ctx, respx_mock)
         (buyer_read.get_seatmap, "getSeatmap", [SHOW, EVENT], "ZONE"),
         (buyer_read.suggest_seats, "suggestSeats", [EVENT, ZONE, 2], "SHOWTIME"),
         (buyer_read.suggest_seats, "suggestSeats", [SHOW, EVENT, 2], "ZONE"),
-        (buyer_read.get_order, "getOrder", [ZONE], "ORDER"),
-        (buyer_read.get_payment, "getPayment", [ZONE], "ORDER"),
+        (buyer_read.get_order, "getOrder", [str(ZONE)], "ORDER"),
+        (buyer_read.get_payment, "getPayment", [str(ZONE)], "ORDER"),
     ],
 )
 async def test_buyerRead_rejectsUntrustedRef_beforeAnyHttp(ctx, respx_mock, tool, operation, args, missing_kind):
@@ -533,6 +544,23 @@ async def test_buyerRead_rejectsUntrustedRef_beforeAnyHttp(ctx, respx_mock, tool
     failure(ctx, result, operation, "INVALID_REFERENCE")
     assert ctx.has.await_args.args[1] == missing_kind
     assert len(respx_mock.calls) == 0
+
+
+@pytest.mark.parametrize(("code", "found"), [("o1", True), (" O1 ", True), ("EV9999", False)])
+async def test_orderTools_resolveOrderCode_onlyFromConversationRefs(ctx, respx_mock, code, found):
+    route = respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=order())
+    result = await buyer_read.get_order(ctx, code.strip())
+    if found:
+        assert result["ok"] is True and route.called
+    else:
+        failure(ctx, result, "getOrder", "INVALID_REFERENCE")
+        assert not respx_mock.calls
+
+
+async def test_listMyOrders_recordsOrderCodes_forLaterLookup(ctx, respx_mock):
+    respx_mock.get(URL + "/orders").respond(json={"data": [order()], "next_cursor": None})
+    await buyer_read.list_my_orders(ctx)
+    ctx.codes.assert_awaited_once_with(ctx.deps.conversation_id, "ORDER", {ORDER: "O1"})
 
 
 @pytest.mark.parametrize(
@@ -569,8 +597,14 @@ async def test_buyerRead_rejectsUntrustedRef_beforeAnyHttp(ctx, respx_mock, tool
             suggestion() | {"zone_id": str(EVENT)},
         ),
         (buyer_read.list_my_orders, "listMyOrders", (), "/orders", {"data": [order() | {"status": "OTHER"}]}),
-        (buyer_read.get_order, "getOrder", (ORDER,), f"/orders/{ORDER}", order() | {"total_amount": True}),
-        (buyer_read.get_payment, "getPayment", (ORDER,), f"/orders/{ORDER}/payment", payment() | {"status": "NONE"}),
+        (buyer_read.get_order, "getOrder", ("O1",), f"/orders/{ORDER}", order() | {"total_amount": True}),
+        (
+            buyer_read.get_payment,
+            "getPayment",
+            (str(ORDER),),
+            f"/orders/{ORDER}/payment",
+            payment() | {"status": "NONE"},
+        ),
         (buyer_read.list_my_tickets, "listMyTickets", (), "/tickets", {"data": [ticket() | {"status": "OTHER"}]}),
         (
             buyer_read.list_my_tickets,

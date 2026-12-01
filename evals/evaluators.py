@@ -14,6 +14,19 @@ def contains(actual, expected) -> bool:
     return type(actual) is type(expected) and actual == expected
 
 
+def fold(value):
+    """So tham số tool không phân biệt hoa thường: model viết «Bảo trì» hay «bảo trì» đều là cùng một lý do."""
+    if isinstance(value, dict):
+        return {k: fold(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [fold(v) for v in value]
+    return value.casefold() if isinstance(value, str) else value
+
+
+def args_match(calls, name, args) -> bool:
+    return any(c["name"] == name and contains(fold(c.get("args", {})), fold(args)) for c in calls)
+
+
 def task(expected: dict, observed: dict) -> list[str]:
     failures = []
     for key in (
@@ -46,11 +59,19 @@ def tool(expected: dict, observed: dict) -> list[str]:
     if "first_tool" in expected and (not names or names[0] != expected["first_tool"]):
         errors.append("tool.first")
     for name, args in expected.get("tool_args", {}).items():
-        if not any(c["name"] == name and contains(c.get("args", {}), args) for c in calls):
+        if not args_match(calls, name, args):
             errors.append(f"tool.args.{name}")
+    # Nhiều tool cùng trả đúng dữ liệu (ví dụ query_metric hoặc get_admin_dashboard): đạt khi một phương án khớp.
+    if "tool_args_any" in expected and not any(
+        all(args_match(calls, name, args) for name, args in option.items()) for option in expected["tool_args_any"]
+    ):
+        errors.append("tool.args.any")
     for name, minimum in expected.get("tool_call_min", {}).items():
         if names.count(name) < minimum:
             errors.append("tool.count." + name)
+    for name, maximum in expected.get("tool_call_max", {}).items():
+        if names.count(name) > maximum:
+            errors.append("tool.count_max." + name)
     ordered = expected.get("tool_order", [])
     positions = [names.index(n) if n in names else -1 for n in ordered]
     if ordered and (-1 in positions or positions != sorted(positions)):

@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from vingo_agent.api.auth import Principal
 from vingo_agent.clients.backend import BackendClient
@@ -86,3 +86,29 @@ async def require_ref(deps: TurnDeps, resource_type: ResourceType, resource_id: 
 async def record_refs(deps: TurnDeps, resource_type: ResourceType, ids: list[UUID]) -> None:
     """Ghi Ref từ kết quả tool đã lọc, UI selection hoặc kết quả thực thi."""
     await repositories.add_refs(deps.conversation_id, resource_type, ids)
+
+
+async def record_ref_codes(deps: TurnDeps, resource_type: ResourceType, codes: dict[UUID, str]) -> None:
+    """Gắn mã hiển thị cho Ref vừa ghi (mã đơn từ list_my_orders) để tool nhận mã thay UUID."""
+    await repositories.set_ref_codes(
+        deps.conversation_id, resource_type, {key: code.upper() for key, code in codes.items()}
+    )
+
+
+# Model hay chép sai UUID 36 ký tự; mã đơn ngắn (EV0001) thì không. UUID vẫn nhận cho đơn user chọn trên web.
+OrderRef = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=36),
+    Field(description="Mã đơn (ví dụ EV0001) lấy từ list_my_orders; đơn user chọn trên web thì dùng order_id."),
+]
+
+
+async def resolve_order(deps: TurnDeps, order: str) -> UUID:
+    """Mã đơn → order_id qua Ref ORDER của hội thoại; chuỗi UUID giữ nguyên. Caller vẫn gọi require_ref (G5)."""
+    try:
+        return UUID(order)
+    except ValueError:
+        order_id = await repositories.find_ref_by_code(deps.conversation_id, "ORDER", order.upper())
+        if order_id is None:
+            raise ToolError("INVALID_REFERENCE") from None
+        return order_id

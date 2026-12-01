@@ -11,7 +11,18 @@ from pydantic import AwareDatetime, Field, StrictInt
 from pydantic_ai import RunContext
 
 from vingo_agent.tools import blocks, projections
-from vingo_agent.tools.base import ResourceType, ToolError, TurnDeps, fail, ok, record_refs, require_ref
+from vingo_agent.tools.base import (
+    OrderRef,
+    ResourceType,
+    ToolError,
+    TurnDeps,
+    fail,
+    ok,
+    record_ref_codes,
+    record_refs,
+    require_ref,
+    resolve_order,
+)
 from vingo_agent.tools.projections import Category, OrderStatus, TicketStatus
 
 PageLimit = Annotated[int, Field(strict=True, ge=1, le=20)]
@@ -62,6 +73,9 @@ async def _read(
             ref_ids = [UUID(item[field]) for item in items if item.get(field) is not None]
             if ref_ids:
                 await record_refs(deps, kind, ref_ids)
+                if kind == "ORDER":
+                    codes = {UUID(item[field]): item["code"] for item in items if item.get(field) and item.get("code")}
+                    await record_ref_codes(deps, kind, codes)
         block_data = data | ids if operation in ("getSeatmap", "suggestSeats") else data
         block = blocks.build_block(operation, block_data, role=role)
         if block is not None:
@@ -166,8 +180,8 @@ async def suggest_seats(
 
 
 async def get_me(ctx: RunContext[TurnDeps]) -> dict:
-    """Trả has_full_name và has_phone để nhắc người dùng bổ sung thông tin còn thiếu trước khi hiện thẻ thanh toán.
-    → getMe"""
+    """Trả has_full_name và has_phone khi user hỏi hồ sơ đã đủ chưa. Không chặn thanh toán: thẻ thanh toán có form
+    để điền thông tin còn thiếu. → getMe"""
     return await _read(ctx.deps, "getMe")
 
 
@@ -187,14 +201,22 @@ async def list_my_orders(
     )
 
 
-async def get_order(ctx: RunContext[TurnDeps], order_id: UUID) -> dict:
-    """Xem trạng thái mới nhất, chi tiết vé, tổng tiền và hạn giữ chỗ của đơn đã chọn. → getOrder"""
+async def get_order(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
+    """Xem trạng thái mới nhất, chi tiết vé, tổng tiền và hạn giữ chỗ của đơn. Truyền mã đơn (EV0001). → getOrder"""
+    try:
+        order_id = await resolve_order(ctx.deps, order)
+    except ToolError as err:
+        return fail("getOrder", err)
     return await _read(ctx.deps, "getOrder", ids={"order_id": order_id}, records=("SHOWTIME",))
 
 
-async def get_payment(ctx: RunContext[TurnDeps], order_id: UUID) -> dict:
-    """Tra cùng get_order khi người dùng hỏi đã thanh toán chưa. Trả trạng thái, số tiền và hạn thanh toán.
-    → getPayment"""
+async def get_payment(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
+    """Tra cùng get_order khi người dùng hỏi đã thanh toán chưa. Truyền mã đơn (EV0001). Trả trạng thái, số tiền và
+    hạn thanh toán. → getPayment"""
+    try:
+        order_id = await resolve_order(ctx.deps, order)
+    except ToolError as err:
+        return fail("getPayment", err)
     return await _read(ctx.deps, "getPayment", ids={"order_id": order_id})
 
 

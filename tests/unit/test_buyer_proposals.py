@@ -56,6 +56,17 @@ async def ctx(monkeypatch, respx_mock):
         "has_ref",
         AsyncMock(side_effect=lambda cid, k, v: cid == deps.conversation_id and (k, v) in refs),
     )
+    monkeypatch.setattr(
+        base.repositories,
+        "find_ref_by_code",
+        AsyncMock(
+            side_effect=lambda cid, k, code: (
+                ORDER
+                if cid == deps.conversation_id and (k, code) == ("ORDER", "O1") and ("ORDER", ORDER) in refs
+                else None
+            )
+        ),
+    )
     create = AsyncMock(return_value=(uuid4(), 1))
     monkeypatch.setattr(p.pending, "create", create)
     try:
@@ -262,7 +273,7 @@ async def test_B10_B13_orderCardsMatchBackendExpiry(ctx, respx_mock, operation):
         payload["body"] = {}
         display.update(currency="VND", expires_at=raw["expires_at"])
     tool = p.propose_create_payment if pay else p.propose_cancel_order
-    card = stored(ctx, await tool(ctx, ORDER), operation, payload, display, form="BUYER" if pay else None)
+    card = stored(ctx, await tool(ctx, "O1"), operation, payload, display, form="BUYER" if pay else None)
     assert card.expires_at == datetime.fromisoformat(raw["expires_at"])
 
 
@@ -280,7 +291,7 @@ async def test_orderStateAndExpiredCancelGrace(ctx, respx_mock, tool, status, co
     respx_mock.get(f"{URL}/orders/{ORDER}").respond(
         json=pending_order(status=status, expires_at=(now - timedelta(minutes=1)).isoformat())
     )
-    result = await tool(ctx, ORDER)
+    result = await tool(ctx, "o1")
     if code:
         rejected(ctx, result, code)
     else:
@@ -329,8 +340,8 @@ def test_loadSpecs_registersAllFourBuyerTools():
     "tool,args",
     [
         (p.propose_hold_seats, (SHOW, ZONE, 2)),
-        (p.propose_create_payment, (ORDER,)),
-        (p.propose_cancel_order, (ORDER,)),
+        (p.propose_create_payment, ("O1",)),
+        (p.propose_cancel_order, (str(ORDER),)),
         (p.propose_resend_my_ticket, (TICKET,)),
     ],
 )

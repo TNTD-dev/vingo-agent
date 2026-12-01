@@ -34,10 +34,13 @@
       tools:
       - search_events
       business_effects: 0
-      tool_args:
-        search_events:
+      tool_args_any:
+      - search_events:
           from: '{{weekend_start}}'
           to: '{{weekend_end}}'
+      - search_events:
+          from: '{{weekend_alt_start}}'
+          to: '{{weekend_alt_end}}'
       blocks:
       - type: EventList
         items: []
