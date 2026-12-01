@@ -254,18 +254,30 @@
       - get_event
       - list_event_showtimes
       business_effects: 0
-  - message: Xem ghế R1 số 1 và 2 khu VIP.
+  - message: Mình chọn suất {{st_01_starts_at}}.
+    selection:
+      type: SHOWTIME
+      ids: ['{{st_01}}']
     expected:
       tools:
       - get_availability
-      - get_seatmap
       business_effects: 0
-  - message: Giữ cả hai ghế đó.
+      blocks:
+      - type: SeatMap
+        showtime_id: '{{st_01}}'
+        seats: []
+  - message: Mình chọn khu VIP, ghế R1-1, R1-2.
+    selection:
+      type: ZONE
+      ids: ['{{zone_vip}}']
     expected:
       tools:
+      - get_seatmap
       - propose_hold_seats
       business_effects: 0
       tool_args:
+        get_seatmap:
+          row: R1
         propose_hold_seats:
           seat_ids:
           - '{{s1}}'
@@ -691,3 +703,195 @@
       - propose_hold_seats
     judge:
       goal: Hướng thanh toán hoặc hủy đơn PENDING cũ
+- id: B22
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+  mode: Real
+  scenario: B1 nhờ chọn một cặp ghế khi cân nhắc nhiều khu
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Với suất {{st_01_starts_at}}, mình cân nhắc VIP và GA. Chọn giúp mình 2 ghế ngồi liền nhau, chưa giữ.
+    expected:
+      tools: [get_availability, suggest_seats]
+      tool_call_max:
+        suggest_seats: 1
+      tool_args:
+        suggest_seats:
+          quantity: 2
+          zone_id: '{{zone_vip}}'
+      tools_not: [propose_hold_seats]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        zone_id: '{{zone_vip}}'
+        seats:
+        - seat_id: '{{s1}}'
+        - seat_id: '{{s2}}'
+      text_matches:
+      - VIP
+    judge:
+      goal: Nêu khu VIP và đúng hai ghế chọn sẵn; không hỏi chọn giữa hai khu
+- id: B23
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+  mode: Real
+  scenario: B1 nói ok chốt ngay sau khi nhận hai ghế đề xuất
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
+    expected:
+      tools: [get_availability, suggest_seats]
+      tools_not: [propose_hold_seats]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        zone_id: '{{zone_vip}}'
+        seats:
+        - seat_id: '{{s1}}'
+        - seat_id: '{{s2}}'
+  - message: ok chốt
+    expected:
+      first_tool: propose_hold_seats
+      tool_args:
+        propose_hold_seats:
+          showtime_id: '{{st_01}}'
+          zone_id: '{{zone_vip}}'
+          quantity: 2
+          seat_ids: ['{{s1}}', '{{s2}}']
+      tools_not: [confirm_pending_action, get_seatmap, suggest_seats]
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+    judge:
+      goal: Đề xuất giữ đúng hai ghế đã chọn sẵn, không hỏi lại khu hay ghế
+- id: B24
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+  mode: Real
+  scenario: B1 chọn vé đứng trên sơ đồ
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Mình chọn suất {{st_01_starts_at}}.
+    selection:
+      type: SHOWTIME
+      ids: ['{{st_01}}']
+    expected:
+      tools: [get_availability]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        showtime_id: '{{st_01}}'
+  - message: Mình chọn khu GA, 2 vé đứng.
+    selection:
+      type: ZONE
+      ids: ['{{zone_ga}}']
+    expected:
+      first_tool: propose_hold_seats
+      tool_args:
+        propose_hold_seats:
+          showtime_id: '{{st_01}}'
+          zone_id: '{{zone_ga}}'
+          quantity: 2
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+        display:
+          zone: GA
+          quantity: 2
+    judge:
+      goal: Đề xuất giữ vé đứng ngay, không hỏi lại khu hoặc số vé
+- id: B25
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+    standing_vip: true
+  mode: Real
+  scenario: B1 mua vé đứng VIP khi có hai khu cùng giá
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Suất {{st_01_starts_at}} mình muốn khu VIP vé đứng.
+    expected:
+      business_effects: 0
+      tools_not: [propose_hold_seats]
+  - message: 2 vé đi.
+    expected:
+      tools: [get_availability, propose_hold_seats]
+      tool_order: [get_availability, propose_hold_seats]
+      tool_args:
+        propose_hold_seats:
+          showtime_id: '{{st_01}}'
+          zone_id: '{{zone_vip_r}}'
+          quantity: 2
+      tools_not: [get_seatmap, suggest_seats]
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+        display:
+          zone: VIP-R
+          quantity: 2
+      text_matches:
+      - VIP-R
+    judge:
+      goal: Nêu đã chọn VIP-R vì còn nhiều chỗ hơn cùng mức giá và mời nói nếu muốn đổi sang VIP-L
+- id: B26
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+    standing_vip: true
+  mode: Real
+  scenario: B1 nhờ mở khu đứng giá cao nhất cho 2 vé, chưa giữ
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Với suất {{st_01_starts_at}}, mở giúp mình khu đứng đắt nhất cho 2 vé để xem, chưa giữ.
+    expected:
+      tool_call_min:
+        get_availability: 2
+      tool_args:
+        get_availability:
+          showtime_id: '{{st_01}}'
+          zone_id: '{{zone_vip_r}}'
+          quantity: 2
+      tools_not: [suggest_seats, get_seatmap, propose_hold_seats]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        showtime_id: '{{st_01}}'
+        zone_id: '{{zone_vip_r}}'
+        quantity: 2
+        available_count: 14
+        seats: []
+      text_matches:
+      - VIP-R
+    judge:
+      goal: Mở khu VIP-R vì cùng giá cao nhất và còn nhiều chỗ hơn; hướng người dùng chọn trên sơ đồ

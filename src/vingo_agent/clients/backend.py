@@ -88,6 +88,7 @@ OPERATIONS: dict[str, Operation] = {
     "cancelShowtime": Operation("POST", "/admin/showtimes/{showtime_id}/cancel", write=True),
     "completeVenueImport": Operation("POST", "/admin/venue-imports/{session_id}/complete", write=True),
     "updateEventVisibility": Operation("PUT", "/admin/events/{event_id}/visibility", write=True),
+    "updateZoneSales": Operation("PATCH", "/admin/events/{event_id}/zones/sales", write=True),
 }
 
 

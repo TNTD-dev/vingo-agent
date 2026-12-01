@@ -59,3 +59,21 @@ def test_proposal_create_venue_isRegistered():
 def test_proposal_update_venue_isRegistered():
     tools = tools_for(Role.ADMIN)
     assert "propose_update_venue" in tools
+
+
+def test_proposeUpdateZoneSales_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
+    from vingo_agent.config import get_settings
+
+    monkeypatch.delenv("AGENT_ADMIN_WORKFLOWS_ENABLED", raising=False)
+    get_settings.cache_clear()
+    assert "propose_update_zone_sales" not in tools_for(Role.ADMIN)
+    assert "propose_update_zone_sales" not in tools_for(Role.BUYER)
+
+    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
+    get_settings.cache_clear()
+    try:
+        assert "propose_update_zone_sales" in tools_for(Role.ADMIN)
+        assert "propose_update_zone_sales" not in tools_for(Role.BUYER)
+        assert "propose_update_zone_sales" not in tools_for(Role.ADMIN, frozenset({"propose_update_zone_sales"}))
+    finally:
+        get_settings.cache_clear()

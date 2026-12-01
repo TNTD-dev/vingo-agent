@@ -43,6 +43,7 @@ from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, 
 from vingo_agent.observability.logging import denied, log_event
 from vingo_agent.observability.tracing import span
 from vingo_agent.persistence import repositories as repo
+from vingo_agent.schemas.blocks import SeatMap
 from vingo_agent.tools.base import ToolError, TurnDeps
 from vingo_agent.tools.blocks import build_block
 
@@ -423,6 +424,20 @@ async def run_turn(*, conversation_id, request, principal):
                                                     )
                                                 elif isinstance(item, FunctionToolResultEvent):
                                                     result = filtered(item.part.content)
+                                                    if (
+                                                        principal.role == "BUYER"
+                                                        and isinstance(result, dict)
+                                                        and result.get("ok")
+                                                    ):
+                                                        for block in deps.blocks:
+                                                            if isinstance(block, SeatMap):
+                                                                # ID của sơ đồ vừa dựng.
+                                                                result["meta"]["current_seat_map"] = {
+                                                                    "showtime_id": str(block.showtime_id),
+                                                                    "zone_id": str(block.zone_id)
+                                                                    if block.zone_id
+                                                                    else None,
+                                                                }
                                                     item.part.content = result
                                                     messages.append(
                                                         {
@@ -466,7 +481,8 @@ async def run_turn(*, conversation_id, request, principal):
                                                                 succeeded.add(data["operation"])
                                                         payload = {"type": data.pop("type"), "payload": data}
                                                         blocks[payload["type"]] = payload
-                                                        yield event("block", payload)
+                                                        if principal.role != "BUYER" or payload["type"] != "SeatMap":
+                                                            yield event("block", payload)
                                                     deps.blocks.clear()
                                                     for notice in deps.notices:
                                                         notices.append(notice)
@@ -511,6 +527,12 @@ async def run_turn(*, conversation_id, request, principal):
                         logger, "turn.error", turn_id=str(turn_id), outcome="FAILED", error_code=type(exc).__name__
                     )
                 finally:
+                    if principal.role == "BUYER":
+                        # Xếp SeatMap cuối để thứ tự phát trực tiếp và phát lại trùng nhau.
+                        seatmap = blocks.pop("SeatMap", None)
+                        confirm = blocks.get("ConfirmAction")
+                        if seatmap and (not confirm or confirm["payload"]["operation"] != "HOLD_SEATS"):
+                            blocks["SeatMap"] = seatmap
                     final_text = redact(final_text)
                     if final_text:
                         messages.append({"kind": "ASSISTANT", "content": {"text": redact(final_text)}})
@@ -529,6 +551,8 @@ async def run_turn(*, conversation_id, request, principal):
                         raise
                     except Exception:
                         state, code = "FAILED", "BACKEND_UNAVAILABLE"
+                if principal.role == "BUYER" and "SeatMap" in blocks:
+                    yield event("block", blocks["SeatMap"])
                 yield (
                     event("turn.completed", {"status": state})
                     if state != "FAILED"

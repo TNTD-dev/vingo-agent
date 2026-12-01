@@ -16,6 +16,9 @@ class EventItem(BaseModel):
     first_starts_at: datetime | None = None
     price_from: int | None = None
     on_sale: bool | None = None
+    image_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    category: Literal["FOOTBALL", "CONCERT"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    sale_opens_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EventList(BaseModel):
@@ -29,11 +32,15 @@ class ShowtimeItem(BaseModel):
     venue_name: str | None = None
     status: str
     sold_out: bool
+    sale_opens_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ShowtimeList(BaseModel):
     type: Literal["ShowtimeList"] = "ShowtimeList"
     items: list[ShowtimeItem]
+    event_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    image_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    venue_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Seating(StrEnum):
@@ -66,9 +73,10 @@ class SeatItem(BaseModel):
 class SeatMap(BaseModel):
     type: Literal["SeatMap"] = "SeatMap"
     showtime_id: UUID
-    zone_id: UUID
+    zone_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     available_count: int
     seats: list[SeatItem]
+    quantity: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OrderLine(BaseModel):
@@ -170,6 +178,7 @@ class ConfirmAction(BaseModel):
     version: int
     operation: str
     expires_at: datetime
+    # HOLD_SEATS có showtime_id, zone_id và seat_ids (chỉ khu ngồi) để web đồng bộ sơ đồ.
     display: dict[str, object]
     form: ConfirmForm | None = None
     confirm_phrase: str | None = None

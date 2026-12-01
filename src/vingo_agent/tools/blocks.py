@@ -87,7 +87,7 @@ def catalog_change_rows(display: dict) -> list[schema.ConfirmRow]:
 BLOCK_FOR_OPERATION: dict[str, str] = {
     "searchEvents": "EventList",
     "listEventShowtimes": "ShowtimeList",
-    "getAvailability": "ZoneAvailability",
+    "getAvailability": "SeatMap",
     "getSeatmap": "SeatMap",
     "suggestSeats": "SeatMap",
     "getOrder": "OrderSummary",
@@ -117,11 +117,16 @@ def _buyer_block(operation: str, kind: str, data: dict[str, Any]) -> BaseModel:
         case "EventList":
             return schema.EventList(items=data["items"])
         case "ShowtimeList":
-            return schema.ShowtimeList(items=data["items"])
-        case "ZoneAvailability":
-            priced_zones = [zone for zone in data["zones"] if zone["price"] is not None]
-            return schema.ZoneAvailability(showtime_id=data["showtime_id"], zones=priced_zones)
+            return schema.ShowtimeList.model_validate(data)
         case "SeatMap":
+            if operation == "getAvailability":
+                return schema.SeatMap(
+                    showtime_id=data["showtime_id"],
+                    zone_id=data.get("zone_id"),
+                    available_count=data["available_count"],
+                    seats=[],
+                    quantity=data.get("quantity"),
+                )
             seats = _string_numbers(data["seats"])
             if operation == "suggestSeats":
                 seats = [seat | {"price": data["unit_price"]} for seat in seats]

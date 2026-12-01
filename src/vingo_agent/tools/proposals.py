@@ -168,6 +168,8 @@ async def propose_hold_seats(
         raise ToolError("INVALID_REFERENCE")
     zone = available["zones"][0]
     display = {
+        "showtime_id": path["showtime_id"],
+        "zone_id": str(zone_id),
         "zone": zone["name"],
         "quantity": quantity,
         "unit_price": zone["price"],
@@ -189,7 +191,7 @@ async def propose_hold_seats(
         if not all(s in labels for s in ids):
             raise ToolError("INVALID_REFERENCE")
         body = {"seat_ids": ids}
-        display["seats"] = [labels[s] for s in ids]
+        display.update(seat_ids=ids, seats=[labels[s] for s in ids])
     else:
         if seat_ids is not None:
             raise ToolError("INVALID_ARGUMENT")

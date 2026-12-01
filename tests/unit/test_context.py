@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -26,6 +27,19 @@ async def test_context_preservesOrder(monkeypatch):
     assert isinstance(result[2].parts[0], UserPromptPart)
     assert result[3] == "tool"
     assert all(isinstance(m.parts[0], UserPromptPart) for m in result[:-1])
+
+
+def test_dynamic_context_omitsHoldMapIds_withoutMutatingDisplay():
+    public = {"zone": "VIP", "quantity": 1, "seats": ["R1-11"], "total": 250000}
+    map_ids = {
+        "showtime_id": "00000000-0000-4000-8000-000000000001",
+        "zone_id": "00000000-0000-4000-8000-000000000002",
+        "seat_ids": ["00000000-0000-4000-8000-000000000003"],
+    }
+    pending = {"operation": "HOLD_SEATS", "action_id": "abc", "display": public | map_ids}
+    context = json.loads(builder.dynamic_context("now", pending, []))
+    assert context["pending_action"] == pending | {"display": public}
+    assert pending["display"] == public | map_ids
 
 
 async def test_T12_compact_keepsThreeRecentTurns_andReestimates(monkeypatch):

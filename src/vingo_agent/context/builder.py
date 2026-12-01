@@ -86,6 +86,14 @@ async def build_history(conversation_id, *, trace=None):
 
 
 def dynamic_context(now_vn: str, pending_action: dict | None, unseen_results: list[dict]) -> str:
+    if pending_action and pending_action.get("operation") == "HOLD_SEATS":
+        # Các ID này chỉ để web đồng bộ sơ đồ.
+        display = pending_action.get("display", {})
+        pending_action = pending_action | {
+            "display": {
+                key: value for key, value in display.items() if key not in {"showtime_id", "zone_id", "seat_ids"}
+            }
+        }
     return json.dumps(
         {"now_vn": now_vn, "pending_action": pending_action, "unseen_results": unseen_results},
         ensure_ascii=False,

@@ -34,9 +34,9 @@ from vingo_agent.api.app import create_app
 pytest_plugins = ["tests.unit.test_turn_loop"]
 
 
-def test_cases_cover81Base_andFiveTemplates_withValidNodes():
+def test_cases_cover86Base_andFiveTemplates_withValidNodes():
     cases = load_cases()
-    assert len([c for c in cases if not c["id"].startswith("X")]) == 81
+    assert len([c for c in cases if not c["id"].startswith("X")]) == 86
     assert {c["id"].split("-")[0] for c in cases if c["id"].startswith("X")} == {"X01", "X02", "X03", "X06", "X08"}
     for case in cases:
         if "pytest" in case:
@@ -252,7 +252,7 @@ def test_coverage_mapsEveryRegisteredTool_andG1ThroughG11():
     result = check_coverage()
     assert result["complete"], result
     assert len(result["guardrails"]) == 11
-    assert len({r["tool"] for r in result["tools"]}) == 51
+    assert len({r["tool"] for r in result["tools"]}) == 52
     assert result["blocked"] > 0
 
 
