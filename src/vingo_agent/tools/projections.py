@@ -210,7 +210,7 @@ def _seatmap(raw: dict, scope: dict, row: str | None, *, admin: bool = False) ->
         available_count += seat.status == "AVAILABLE"
         if selected_ids is not None or len(seats) < SEATMAP_MAX_SEATS:
             if admin:
-                seats.append(seat.model_dump(mode="json", context=context))
+                seats.append(seat.model_dump(mode="json", context=context) | {"price": price})
             else:
                 seats.append(seat.model_dump(mode="json", exclude={"status"}, context=context) | {"price": price})
     data: dict[str, Any] = {"available_count": available_count, "seats": seats}

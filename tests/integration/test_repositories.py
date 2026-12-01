@@ -107,3 +107,16 @@ async def test_inputUsage_readsLatestSuccessfulMeasurement_fromSameConversation(
         await repo.transition_turn(turn["id"], "RUNNING", state)
     assert dict(await repo.get_last_input_usage(cid)) == {"last_input_tokens": 30, "last_input_chars": 150}
     assert await repo.get_last_input_usage(uuid4()) is None
+
+
+async def test_refCodes_resolveOnlyWithinConversationAndType(engine):
+    c = await repo.create_conversation(uuid4(), "BUYER")
+    other = await repo.create_conversation(uuid4(), "BUYER")
+    order, unseen = uuid4(), uuid4()
+    await repo.add_refs(c["id"], "ORDER", [order])
+    await repo.set_ref_codes(c["id"], "ORDER", {order: "EV0001", unseen: "EV0002"})
+    assert await repo.find_ref_by_code(c["id"], "ORDER", "EV0001") == order
+    # Mã chỉ gắn được vào Ref đã có: đơn chưa xuất hiện trong hội thoại không tra ra được.
+    assert await repo.find_ref_by_code(c["id"], "ORDER", "EV0002") is None
+    assert await repo.find_ref_by_code(other["id"], "ORDER", "EV0001") is None
+    assert await repo.find_ref_by_code(c["id"], "TICKET", "EV0001") is None

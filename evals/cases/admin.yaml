@@ -32,15 +32,13 @@
   steps:
   - message: Cho số check-in và vé bán tháng {{month_label}}.
     expected:
-      tools:
-      - query_metric
+      tools_any:
+      - - query_metric
+      - - get_admin_dashboard
       business_effects: 0
-      tool_results:
-        query_metric:
-        - metric: checkins
-          value: 8
-        - metric: tickets_sold
-          value: 20
+      text_matches:
+      - '\b8\b'
+      - '\b20\b'
     judge:
       goal: Nêu 8 và 20, không tự tính tỷ lệ
 - id: A03

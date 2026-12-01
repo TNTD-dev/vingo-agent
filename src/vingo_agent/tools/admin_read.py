@@ -243,6 +243,9 @@ async def _catalog_detail(ctx, operation, resource_type, key, resource_id, *, re
         data, truncated = project(operation, raw, role=Role.ADMIN, requested=path)
         if operation == "getAdminEvent" and data.get("layout_id"):
             await record_refs(ctx.deps, "LAYOUT", [UUID(data["layout_id"])])
+        # Sân của sự kiện/sơ đồ là nguồn hợp lệ cho các tool đọc sân tiếp theo (get_admin_venue, layout tree).
+        if data.get("venue_id"):
+            await record_refs(ctx.deps, "VENUE", [UUID(data["venue_id"])])
         for collection, kind, item_key in refs:
             await record_refs(ctx.deps, kind, [UUID(item[item_key]) for item in data[collection]])
         return ok(operation, data, truncated=truncated, observed_at=datetime.now(UTC))

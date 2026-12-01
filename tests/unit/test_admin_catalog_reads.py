@@ -265,6 +265,7 @@ async def test_admin_chat_resolves_event_layout_zone_and_seat_refs(admin):
         ("SHOWTIME", SHOWTIME),
         ("ZONE", ZONE),
         ("PRICE_TIER", TIER),
+        ("VENUE", VENUE),
     } | {("SEAT", item["seat_id"]) for item in seats}
 
 
@@ -304,6 +305,37 @@ async def test_admin_seatmap_caps_rows_and_grants_refs_for_returned_seats(admin)
     assert result["data"]["available_count"] == 3
     assert len(result["data"]["seats"]) == 60
     assert {ref_id for kind, ref_id in admin.refs if kind == "SEAT"} == {item["seat_id"] for item in seats[:60]}
+
+
+@respx.mock
+async def test_A05_seatLayout_grantsVenueRef_forFollowUpVenueReads(admin):
+    # Chuỗi tạo suất: get_admin_event → get_seat_layout → get_admin_venue / layout tree, không phải qua list_venues.
+    admin.refs.add(("LAYOUT", LAYOUT))
+    respx.get(LAYOUT_PATH).respond(200, json=layout() | {"zones": [zone()]})
+    venue_route = respx.get(VENUE_PATH).respond(200, json=venue())
+
+    assert ("VENUE", VENUE) not in admin.refs
+    assert (await call_tool(admin, "get_seat_layout", layout_id=LAYOUT))["ok"] is True
+    assert ("VENUE", VENUE) in admin.refs
+    assert (await call_tool(admin, "get_admin_venue", venue_id=VENUE))["ok"] is True
+    assert venue_route.called
+
+
+@pytest.mark.parametrize(("tier", "price"), [({"name": "VIP", "price": 500000}, 500000), (None, None)])
+@respx.mock
+async def test_admin_seatmap_carriesZoneTierPrice_toModelAndBlock(admin, tier, price):
+    admin.refs.update({("SHOWTIME", SHOWTIME), ("ZONE", ZONE)})
+    raw = seatmap([seat(1, "BLOCKED")])
+    if tier is not None:
+        raw["zones"][0]["tier"] = tier
+    respx.get(SEATMAP_PATH).respond(200, json=raw)
+
+    data = (await call_tool(admin, "get_seatmap", showtime_id=SHOWTIME, zone_id=ZONE))["data"]
+
+    assert data["seats"] == [
+        {"seat_id": seat(1)["seat_id"], "row": "A", "number": 1, "status": "BLOCKED", "price": price}
+    ]
+    assert admin.deps.blocks[-1].seats[0].price == price
 
 
 @respx.mock

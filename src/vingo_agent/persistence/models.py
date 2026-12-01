@@ -119,7 +119,15 @@ resource_ref = Table(
     Column("resource_type", String(32), nullable=False),
     Column("resource_id", UUID(as_uuid=True), nullable=False),
     Column("first_seen_at", TS, nullable=False, server_default=NOW),
+    Column("code", String(32)),
     PrimaryKeyConstraint("conversation_id", "resource_type", "resource_id", name="pk_resource_ref"),
+    Index(
+        "ix_resource_ref_code",
+        "conversation_id",
+        "resource_type",
+        "code",
+        postgresql_where=text("code IS NOT NULL"),
+    ),
 )
 
 pending_action = Table(

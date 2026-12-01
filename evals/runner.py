@@ -832,7 +832,7 @@ def summarize(results):
     )
     for name, keys, category in [
         ("tool_selection", {"tools", "first_tool", "tools_any"}, "tool"),
-        ("tool_arguments", {"tool_args"}, "tool"),
+        ("tool_arguments", {"tool_args", "tool_args_any"}, "tool"),
         ("block_facts", {"verify_blocks"}, "response"),
     ]:
         steps = [s for r in results for s in r.get("steps", []) if keys & set(s.get("expected_checks", []))]
