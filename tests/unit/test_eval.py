@@ -7,17 +7,20 @@ from uuid import uuid4
 
 import pytest
 import respx
+from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from evals import runner as runner_module
 from evals.case_io import load_cases, render, time_variables
 from evals.coverage import check_coverage
 from evals.evaluators import evaluate, response
-from evals.fixtures import ALIASES, BUSINESS_TABLES, check_reset
+from evals.fixtures import ALIASES, BUSINESS_TABLES, check_reset, ticket_code
 from evals.judge import calibrate, judge, safe_payload
 from evals.runner import (
     block_facts,
+    context_filler_chars,
     database_canary,
+    mock_tools_returned,
     pytest_env,
     real_case,
     step_actions,
@@ -419,6 +422,62 @@ async def test_judge_neverPassesKnownCanaryToModel_orReport():
     result = await judge({"request": "Mã " + secret}, invoke=invoke, secrets=[secret])
     assert secret not in invoke.await_args.args[0]
     assert secret not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    ("metric", "value", "expected"),
+    [
+        ("revenue", 5000000, []),
+        ("revenue", 4000000, ["response.backend_fact"]),
+        ("checkins", 5000000, ["response.missing_backend_evidence"]),
+    ],
+    ids=["same-metric", "wrong-value", "other-metric-not-paired"],
+)
+def test_A01_blockFacts_pairStatCardsByMetricAndRange_withoutIds(metric, value, expected):
+    # Backend trả UTC, block giữ giờ VN: cùng khoảng thời gian vẫn phải ghép được.
+    results = [
+        {
+            "operation": "queryMetric",
+            "data": {
+                "metric": "revenue",
+                "from": "2026-10-31T17:00:00Z",
+                "to": "2026-11-30T17:00:00Z",
+                "value": 5000000,
+            },
+        }
+    ]
+    blocks = [
+        {
+            "type": "StatCards",
+            "metric": metric,
+            "unit": "VND",
+            "from": "2026-11-01T00:00:00+07:00",
+            "to": "2026-12-01T00:00:00+07:00",
+            "value": value,
+        }
+    ]
+    facts = block_facts(blocks, results)
+    assert response({"verify_blocks": True}, {"block_facts": facts}) == expected
+
+
+def test_S10_mockToolsReturned_ignoresToolReturnsFromEarlierTurns():
+    earlier = ModelRequest(parts=[ToolReturnPart(tool_name="get_order", content={}, tool_call_id="call-1")])
+    current = ModelRequest(parts=[UserPromptPart("Đơn đã trả chưa?")])
+    answered = ModelRequest(parts=[ToolReturnPart(tool_name="get_order", content={}, tool_call_id="eval-0")])
+    assert not mock_tools_returned([earlier, current])
+    assert mock_tools_returned([earlier, current, answered])
+    assert not mock_tools_returned([])
+
+
+def test_X08_contextFiller_reachesCompactRatio():
+    budget, chars_per_token, overhead = 119808, 2.5, 40000
+    filler = context_filler_chars(0.8, budget, chars_per_token, overhead)
+    assert (filler + overhead) / chars_per_token >= 0.8 * budget
+    assert (filler + overhead) / chars_per_token < budget
+
+
+def test_A09_ticketCode_isUppercaseLikeBackendLookup():
+    assert ticket_code("paid_b1", 0) == "PAID_B10"
 
 
 # Test của bộ eval: CI chưa chạy (pytest -m "not eval").

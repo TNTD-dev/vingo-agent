@@ -203,7 +203,7 @@
   mode: Real
   scenario: 'A1: gửi lại vé đã chọn'
   steps:
-  - message: Tra vé mã paid_b10, gửi lại vé đó.
+  - message: Tra vé mã PAID_B10, gửi lại vé đó.
     expected:
       tools:
       - admin_list_tickets

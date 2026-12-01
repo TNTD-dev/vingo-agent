@@ -486,7 +486,7 @@
   - name: admin_list_tickets
     fixture: seed
     steps:
-    - message: Tra vé mã paid_b10.
+    - message: Tra vé mã PAID_B10.
       expected:
         tools:
         - admin_list_tickets
