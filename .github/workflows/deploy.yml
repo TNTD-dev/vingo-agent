@@ -63,7 +63,8 @@ jobs:
           export AGENT_TAG="$TAG"
           docker compose pull agent
           # Migration schema agent chạy trước khi đổi container; lỗi thì dừng, bản cũ vẫn chạy.
-          docker compose run --rm --no-deps agent alembic upgrade head
+          # -T và </dev/null: không cho container đọc stdin, vì stdin ở đây là phần còn lại của script.
+          docker compose run --rm -T --no-deps agent alembic upgrade head </dev/null
           docker compose up -d --no-deps agent
           # Agent không qua Caddy nên đợi healthcheck của container (tối đa 60s).
           for i in $(seq 1 12); do
