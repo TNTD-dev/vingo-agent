@@ -270,7 +270,6 @@
     - message: Xem đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
         blocks:
@@ -309,7 +308,6 @@
     - message: Đơn EV0001 đã trả tiền chưa?
       expected:
         tools:
-        - list_my_orders
         - get_order
         - get_payment
         business_effects: 0
@@ -323,7 +321,6 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
         blocks:
@@ -337,7 +334,6 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
         blocks:
@@ -351,7 +347,6 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
         blocks:
