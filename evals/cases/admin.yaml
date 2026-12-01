@@ -103,11 +103,14 @@
       đóng bán {{sale_closes_at}}.'
     expected:
       tools:
-      - get_seat_layout
       - propose_create_showtime
+      tools_any:
+      - - get_seat_layout
+      - - get_admin_layout_tree
       business_effects: 0
       tool_args:
         propose_create_showtime:
+          layout_id: '{{layout}}'
           starts_at: '{{st_01_starts_at}}'
           ends_at: '{{st_01_ends_at}}'
           sale_opens_at: '{{sale_opens_at}}'
