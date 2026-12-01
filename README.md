@@ -116,7 +116,7 @@ Cây thư mục và trách nhiệm từng file: thiết kế mục 10.
 | `src/vingo_agent/clients/` | Gọi backend |
 | `src/vingo_agent/persistence/` | Schema `agent` |
 | `migrations/` | Alembic |
-| `evals/` | Seed và 81 case đánh giá (thiết kế mục 8) |
+| `evals/` | Seed và 86 case đánh giá (thiết kế mục 8) |
 
 ## Đóng góp
 
