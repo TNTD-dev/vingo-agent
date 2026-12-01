@@ -243,6 +243,8 @@ async def _catalog_detail(ctx, operation, resource_type, key, resource_id, *, re
         data, truncated = project(operation, raw, role=Role.ADMIN, requested=path)
         if operation == "getAdminEvent" and data.get("layout_id"):
             await record_refs(ctx.deps, "LAYOUT", [UUID(data["layout_id"])])
+            if data.get("disabled_zone_ids"):
+                await record_refs(ctx.deps, "ZONE", [UUID(zid) for zid in data["disabled_zone_ids"]])
         # Sân của sự kiện/sơ đồ là nguồn hợp lệ cho các tool đọc sân tiếp theo (get_admin_venue, layout tree).
         if data.get("venue_id"):
             await record_refs(ctx.deps, "VENUE", [UUID(data["venue_id"])])

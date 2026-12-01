@@ -44,6 +44,7 @@ def test_unreleasedTools_absentFromBothRoles():
         "propose_cancel_showtime",
         "propose_seat_layout",
         "propose_update_event_visibility",
+        "propose_update_zone_sales",
     }
     for role in Role:
         assert not disabled & tools_for(role).keys()

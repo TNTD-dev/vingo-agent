@@ -13,6 +13,7 @@ from vingo_agent.agents.registry import tools_for
 from vingo_agent.api import routes
 from vingo_agent.api.app import create_app
 from vingo_agent.config import get_settings
+from vingo_agent.guardrails.tool import guarded_tool
 from vingo_agent.schemas.chat import Role
 from vingo_agent.tools import admin_workflows, proposals
 
@@ -35,6 +36,8 @@ def admin(enabled, monkeypatch):
         principal=SimpleNamespace(role=Role.ADMIN, user_id=uuid4()),
         conversation_id=uuid4(),
         turn_id=uuid4(),
+        tool_calls=0,
+        proposals_created=0,
         blocks=[],
         backend=backend,
     )
@@ -160,3 +163,197 @@ def test_uploadEndpointStoresExactBytesOnlyForAdmin(enabled, monkeypatch):
     save.assert_awaited_once_with(user, svg)
     response = client.post("/internal/v1/uploads", headers=agent_headers(user, "BUYER"), files=files)
     assert response.status_code == 403
+
+
+async def test_propose_updateZoneSales_formatsConfirmCardRowsAndSnapshotsLayoutAndSales(admin):
+    ctx, create = admin
+    event_id, layout_id, seated_id, standing_id, unpriced_id = [uuid4() for _ in range(5)]
+    ctx.deps.backend.read.side_effect = [
+        {
+            "id": str(event_id),
+            "status": "DRAFT",
+            "title": "Đêm nhạc Mùa Thu",
+            "seat_layout_id": str(layout_id),
+            "disabled_zone_ids": [str(standing_id)],
+            "zone_prices": [
+                {"zone_id": str(seated_id), "price_tier_id": str(uuid4()), "display_name": "Khán đài A Trung Tâm"}
+            ],
+            "showtimes": [],
+        },
+        {
+            "id": str(layout_id),
+            "zones": [
+                {"id": str(seated_id), "code": "A1-T2", "label": "Khu A1", "kind": "SEATED", "capacity": 200},
+                {"id": str(standing_id), "code": "GA", "label": "Fanzone", "kind": "STANDING", "capacity": 500},
+                {"id": str(unpriced_id), "code": "C1", "label": "Góc sân C1", "kind": "SEATED", "capacity": 120},
+            ],
+        },
+    ]
+
+    result = await admin_workflows.propose_update_zone_sales(ctx, event_id, [seated_id, unpriced_id], False)
+
+    assert result["ok"] is True
+    assert result["data"]["status"] == "PROPOSED"
+    card = ctx.deps.blocks[0]
+    assert card.operation == "UPDATE_ZONE_SALES"
+    assert [(r.label, r.value) for r in card.rows] == [
+        ("Sự kiện", "Đêm nhạc Mùa Thu"),
+        ("Khán đài A Trung Tâm (A1-T2)", "Bật bán → Không bán"),
+        ("Góc sân C1 (C1)", "Bật bán → Không bán"),
+    ]
+    saved = create.await_args.kwargs["payload"]
+    assert saved["path"] == {"event_id": str(event_id)}
+    assert saved["body"] == {"zone_ids": [str(seated_id), str(unpriced_id)], "sales_enabled": False}
+    assert saved["before"] == {
+        "status": "DRAFT",
+        "layout_id": str(layout_id),
+        "layout_zone_ids": sorted([str(seated_id), str(standing_id), str(unpriced_id)]),
+        "disabled_zone_ids": [str(standing_id)],
+    }
+    ctx.deps.backend.write.assert_not_awaited()
+
+
+async def test_propose_updateZoneSales_rejectsInvalidInputsAndLockedEvent_beforeWrite(admin):
+    ctx, _ = admin
+    event_id, layout_id, zone_a, foreign_zone = [uuid4() for _ in range(4)]
+    tool = guarded_tool("propose_update_zone_sales", admin_workflows.propose_update_zone_sales)
+
+    # 1. Danh sách trùng zone_ids bị chặn bởi guarded_tool trước khi gọi HTTP
+    dup = await tool.function(ctx, event_id=str(event_id), zone_ids=[str(zone_a), str(zone_a)], sales_enabled=False)
+    assert dup == {
+        "ok": False,
+        "error": {"code": "INVALID_ARGUMENT", "retryable": False},
+        "meta": {"operation": "propose_update_zone_sales"},
+    }
+    ctx.deps.backend.read.assert_not_awaited()
+
+    # 2. Schema từ chối danh sách rỗng
+    schema = tool.function_schema.json_schema
+    assert schema["properties"]["zone_ids"]["minItems"] == 1
+
+    # 3. Sự kiện đã PUBLISHED bị từ chối với EVENT_LOCKED
+    ctx.deps.backend.read.return_value = {
+        "id": str(event_id),
+        "status": "PUBLISHED",
+        "title": "Published",
+        "seat_layout_id": str(layout_id),
+    }
+    ctx.deps.turn_id = uuid4()
+    locked = await admin_workflows.propose_update_zone_sales(ctx, event_id, [zone_a], False)
+    assert locked["ok"] is False and locked["error"]["code"] == "EVENT_LOCKED"
+
+    # 4. Khu nằm ngoài layout đã chọn của sự kiện bị từ chối cả lô với VALIDATION_ERROR
+    ctx.deps.backend.read.side_effect = [
+        {
+            "id": str(event_id),
+            "status": "DRAFT",
+            "title": "Draft",
+            "seat_layout_id": str(layout_id),
+            "disabled_zone_ids": [],
+            "zone_prices": [],
+        },
+        {
+            "id": str(layout_id),
+            "zones": [{"id": str(zone_a), "code": "A1", "label": "Khu A1", "kind": "SEATED", "capacity": 50}],
+        },
+    ]
+    ctx.deps.turn_id = uuid4()
+    outside = await admin_workflows.propose_update_zone_sales(ctx, event_id, [zone_a, foreign_zone], False)
+    assert outside["ok"] is False and outside["error"]["code"] == "VALIDATION_ERROR"
+    ctx.deps.backend.write.assert_not_awaited()
+
+
+async def test_execute_updateZoneSales_detectsStaleLayoutOrSales_andExecutesWhenFresh(enabled):
+    event_id, layout_id, zone_a, zone_b = [str(uuid4()) for _ in range(4)]
+    before = {
+        "status": "DRAFT",
+        "layout_id": layout_id,
+        "layout_zone_ids": sorted([zone_a, zone_b]),
+        "disabled_zone_ids": [],
+    }
+    payload = {
+        "path": {"event_id": event_id},
+        "body": {"zone_ids": [zone_b], "sales_enabled": False},
+        "before": before,
+    }
+    layout_doc = {
+        "id": layout_id,
+        "zones": [
+            {"id": zone_a, "code": "A", "label": "Khu A", "kind": "SEATED", "capacity": 100},
+            {"id": zone_b, "code": "GA", "label": "Khu GA", "kind": "STANDING", "capacity": 200},
+        ],
+    }
+
+    # 1. Trạng thái bán đã bị đổi ở nơi khác → STALE_PROPOSAL, 0 lần gọi ghi
+    stale_backend = SimpleNamespace(
+        read=AsyncMock(
+            side_effect=[
+                {"id": event_id, "status": "DRAFT", "seat_layout_id": layout_id, "disabled_zone_ids": [zone_a]},
+                layout_doc,
+            ]
+        ),
+        write=AsyncMock(),
+    )
+    assert await execute(
+        Operation.UPDATE_ZONE_SALES, backend=stale_backend, payload=payload, idempotency_key=uuid4()
+    ) == (
+        "FAILED",
+        "STALE_PROPOSAL",
+        {},
+    )
+    stale_backend.write.assert_not_awaited()
+
+    # 2. Sơ đồ của sự kiện đã đổi sang layout khác → STALE_PROPOSAL, 0 lần gọi ghi
+    changed_layout_backend = SimpleNamespace(
+        read=AsyncMock(
+            return_value={"id": event_id, "status": "DRAFT", "seat_layout_id": str(uuid4()), "disabled_zone_ids": []},
+        ),
+        write=AsyncMock(),
+    )
+    assert await execute(
+        Operation.UPDATE_ZONE_SALES, backend=changed_layout_backend, payload=payload, idempotency_key=uuid4()
+    ) == ("FAILED", "STALE_PROPOSAL", {})
+    changed_layout_backend.read.assert_awaited_once_with("getAdminEvent", path={"event_id": event_id})
+    changed_layout_backend.write.assert_not_awaited()
+
+    # 3. Khớp snapshot → gọi PATCH /zones/sales đúng 1 lần và trả SUCCEEDED
+    ok_backend = SimpleNamespace(
+        read=AsyncMock(
+            side_effect=[
+                {"id": event_id, "status": "DRAFT", "seat_layout_id": layout_id, "disabled_zone_ids": []},
+                layout_doc,
+            ]
+        ),
+        write=AsyncMock(return_value=httpx.Response(200, json={"id": event_id, "disabled_zone_ids": [zone_b]})),
+    )
+    request_id = uuid4()
+    assert await execute(
+        Operation.UPDATE_ZONE_SALES, backend=ok_backend, payload=payload, idempotency_key=request_id
+    ) == (
+        "SUCCEEDED",
+        None,
+        {},
+    )
+    ok_backend.write.assert_awaited_once_with(
+        "updateZoneSales",
+        path={"event_id": event_id},
+        body={"zone_ids": [zone_b], "sales_enabled": False},
+        idempotency_key=request_id,
+    )
+
+    # 4. Timeout khi ghi nhưng đọc lại thấy đã áp dụng trạng thái đích → SUCCEEDED không ghi trùng
+    timeout_applied_backend = SimpleNamespace(
+        read=AsyncMock(
+            side_effect=[
+                {"id": event_id, "status": "DRAFT", "seat_layout_id": layout_id, "disabled_zone_ids": []},
+                layout_doc,
+                {"id": event_id, "status": "DRAFT", "seat_layout_id": layout_id, "disabled_zone_ids": [zone_b]},
+                layout_doc,
+            ]
+        ),
+        write=AsyncMock(side_effect=httpx.ReadTimeout("timeout")),
+    )
+    assert await execute(
+        Operation.UPDATE_ZONE_SALES, backend=timeout_applied_backend, payload=payload, idempotency_key=uuid4()
+    ) == ("SUCCEEDED", None, {})
+    timeout_applied_backend.write.assert_awaited_once()
