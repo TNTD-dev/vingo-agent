@@ -398,8 +398,10 @@ def flatten(value):
             yield from flatten(child)
 
 
-# Block không mang id (StatCards của query_metric) ghép với kết quả backend theo khóa tự nhiên.
-NATURAL_KEYS = ("metric", "from", "to")
+# Block không mang id (StatCards của query_metric) ghép với kết quả backend theo metric. MetricResult thô của
+# backend không có from/to (projection mới thêm vào), nên không dùng chúng làm khóa. Mỗi bước chỉ so với kết quả
+# của chính bước đó; kết quả thô của dashboard không có trường metric nên không bị ghép nhầm.
+NATURAL_KEYS = ("metric",)
 
 
 def canonical_time(value):
@@ -412,7 +414,7 @@ def canonical_time(value):
 
 
 def fact_identity(obj):
-    """Id nghiệp vụ của object; không có id thì dùng (metric, from, to) nếu đủ, ngược lại None."""
+    """Id nghiệp vụ của object; không có id thì dùng metric nếu có, ngược lại None."""
     ids = frozenset(v for k, v in obj.items() if (k == "id" or k.endswith("_id")) and isinstance(v, str))
     if ids:
         return ("ids", ids)

@@ -546,15 +546,31 @@ async def test_buyerRead_rejectsUntrustedRef_beforeAnyHttp(ctx, respx_mock, tool
     assert len(respx_mock.calls) == 0
 
 
-@pytest.mark.parametrize(("code", "found"), [("o1", True), (" O1 ", True), ("EV9999", False)])
-async def test_orderTools_resolveOrderCode_onlyFromConversationRefs(ctx, respx_mock, code, found):
+@pytest.mark.parametrize("code", ["o1", " O1 "])
+async def test_orderTools_resolveKnownOrderCode_withoutListing(ctx, respx_mock, code):
     route = respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=order())
     result = await buyer_read.get_order(ctx, code.strip())
-    if found:
-        assert result["ok"] is True and route.called
-    else:
-        failure(ctx, result, "getOrder", "INVALID_REFERENCE")
-        assert not respx_mock.calls
+    assert result["ok"] is True and route.called
+    assert [call.request.url.path for call in respx_mock.calls] == [f"/api/v1/orders/{ORDER}"]
+
+
+async def test_orderTools_findUnseenCodeInOwnOrders_thenRecordRef(ctx, respx_mock):
+    # User nói "Xem đơn EV0005" khi chưa liệt kê đơn: tra trong đơn của chính user rồi ghi Ref kèm mã.
+    listing = respx_mock.get(URL + "/orders").respond(
+        json={"data": [order() | {"code": "EV0005"}], "next_cursor": None}
+    )
+    respx_mock.get(f"{URL}/orders/{ORDER}").respond(json=order() | {"code": "EV0005"})
+    result = await buyer_read.get_order(ctx, "ev0005")
+    assert result["ok"] is True and listing.called
+    assert call(ctx.deps.conversation_id, "ORDER", [ORDER]) in ctx.add.await_args_list
+    ctx.codes.assert_awaited_with(ctx.deps.conversation_id, "ORDER", {ORDER: "EV0005"})
+
+
+async def test_orderTools_rejectCodeMissingFromOwnOrders(ctx, respx_mock):
+    respx_mock.get(URL + "/orders").respond(json={"data": [order()], "next_cursor": None})
+    result = await buyer_read.get_order(ctx, "EV9999")
+    failure(ctx, result, "getOrder", "INVALID_REFERENCE")
+    assert [call.request.url.path for call in respx_mock.calls] == ["/api/v1/orders"]
 
 
 async def test_listMyOrders_recordsOrderCodes_forLaterLookup(ctx, respx_mock):

@@ -203,7 +203,9 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
                 )
             starts = datetime.fromisoformat(variables["st_01_starts_at"])
             metric_time = t0.astimezone(VN).replace(day=1, hour=0, minute=1, second=0, microsecond=0)
-            metric_starts = metric_time.replace(hour=19, minute=0) + timedelta(days=(2 - metric_time.weekday()) % 7)
+            # Suất chứa số liệu tháng phải luôn đã diễn ra: đặt theo đầu tháng thì chạy ngày 1/12 rơi vào 2/12, thành
+            # suất thứ hai đang bán và model hỏi lại "suất nào". Số liệu tính theo paid_at/scanned_at, không theo suất.
+            metric_starts = (t0.astimezone(VN) - timedelta(days=2)).replace(hour=19, minute=0, second=0, microsecond=0)
             for alias, start in [("st_01", starts), ("st_metric", metric_starts)]:
                 await conn.execute(
                     "INSERT INTO showtime(id,event_id,seat_map_id,starts_at,ends_at,sale_opens_at,sale_closes_at) "

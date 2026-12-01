@@ -63,6 +63,8 @@ async def test_fixture_matchesLatestBackendSchema_andResetsAgent(eval_database, 
             actual = await conn.fetchval(f"SELECT {column} FROM showtime WHERE id=$1", ALIASES["st_01"])
             assert actual == datetime.fromisoformat(context["time"][variable])
         assert await conn.fetchval("SELECT status FROM ticket WHERE id=$1", ALIASES["tick_b1"]) == "ISSUED"
+        # Chỉ st_01 còn mở bán; suất số liệu đã kết thúc trước T0.
+        assert await conn.fetchval("SELECT ends_at FROM showtime WHERE id=$1", ALIASES["st_metric"]) < t0
     finally:
         await conn.close()
     before = await snapshot(eval_database)
