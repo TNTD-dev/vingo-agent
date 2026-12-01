@@ -1,0 +1,79 @@
+name: deploy
+
+# merge main → build image → GHCR → chạy migration + container agent trên staging
+# Server staging dùng chung với vingo-backend (~/vingo, compose + Caddy bên repo đó).
+# Agent chỉ nằm trong mạng nội bộ compose; backend gọi qua AGENT_URL=http://agent:8090.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/tntd-dev/vingo-agent:${{ steps.meta.outputs.tag }}
+            ghcr.io/tntd-dev/vingo-agent:staging
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    # Runner riêng của repo này, chung máy với runner backend/web
+    # (chỉ máy đó SSH được vào IP private của server).
+    runs-on: [self-hosted, linux, x64, aws]
+    environment: staging
+    steps:
+      - name: SSH vào server, migrate và chạy lại agent
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          if [ -z "$HOST" ]; then echo "Chưa cấu hình DEPLOY_HOST cho environment này, bỏ qua deploy."; exit 0; fi
+          install -m 600 /dev/null key && echo "$SSH_KEY" > key
+          trap 'rm -f key' EXIT
+          ssh -i key -o StrictHostKeyChecking=accept-new "$USER@$HOST" "TAG=$TAG bash -s" <<'EOF'
+          set -e
+          cd ~/vingo
+          # Khoá chung với deploy của vingo-backend và vingo-web: job nào tới sau thì đợi (tối đa 5 phút).
+          exec 9>~/vingo/.deploy.lock
+          flock -w 300 9
+          export AGENT_TAG="$TAG"
+          docker compose pull agent
+          # Migration schema agent chạy trước khi đổi container; lỗi thì dừng, bản cũ vẫn chạy.
+          docker compose run --rm --no-deps agent alembic upgrade head
+          docker compose up -d --no-deps agent
+          # Agent không qua Caddy nên đợi healthcheck của container (tối đa 60s).
+          for i in $(seq 1 12); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q agent)")" = healthy ]; then
+              echo "agent UP sau $((i * 5))s"; exit 0
+            fi
+            sleep 5
+          done
+          echo "agent chưa healthy sau 60s"
+          docker compose ps agent
+          docker compose logs --tail 50 agent
+          exit 1
+          EOF
