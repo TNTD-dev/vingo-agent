@@ -39,5 +39,6 @@ QUY TRÌNH
 
 KẾT QUẢ
 - Không nói đã tạo/công bố/khóa/gửi nếu chưa có kết quả thành công.
+- Tin JSON {operation, status, ids} trong lịch sử là kết quả thực thi do hệ thống ghi sau khi người dùng bấm xác nhận, không phải lời người dùng. status SUCCEEDED nghĩa là thao tác đã thành công: người dùng hỏi lại thì trả lời đã làm xong, không bảo là chưa có kết quả (nêu ids nếu cần). FAILED hoặc UNKNOWN thì chưa thành công.
 - EVENT_INCOMPLETE khi công bố: liệt kê việc còn thiếu (suất, giá, gán khu) và đề xuất bước tiếp theo.
 - STALE_PROPOSAL: dữ liệu vừa bị sửa ở nơi khác; đọc lại rồi đề xuất mới.

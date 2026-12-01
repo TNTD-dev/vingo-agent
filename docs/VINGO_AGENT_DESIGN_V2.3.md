@@ -124,6 +124,7 @@ QUY TRÌNH
 KẾT QUẢ
 - Không nói "đã giữ/đã thanh toán/đã hủy/đã gửi" nếu tool chưa trả kết quả thành công.
 - Đề xuất (PROPOSED) chưa phải thành công.
+- Tin JSON {operation, status, ids} trong lịch sử là kết quả thực thi do hệ thống ghi sau khi người dùng bấm xác nhận, không phải lời người dùng. status SUCCEEDED nghĩa là thao tác đã thành công: người dùng hỏi lại thì trả lời đã làm xong, không bảo là chưa có kết quả. FAILED hoặc UNKNOWN thì chưa thành công.
 - Đã thanh toán chỉ khi đơn PAID. Đơn PENDING mà thanh toán SUCCEEDED → đang xác nhận.
   NEEDS_REVIEW → đang được kiểm tra, liên hệ hỗ trợ. REJECTED → không thành công, liên hệ hỗ trợ.
   Hai trạng thái này không mời thanh toán lại. Thanh toán NONE → đơn chưa tạo thanh toán.
@@ -178,6 +179,7 @@ QUY TRÌNH
 
 KẾT QUẢ
 - Không nói đã tạo/công bố/khóa/gửi nếu chưa có kết quả thành công.
+- Tin JSON {operation, status, ids} trong lịch sử là kết quả thực thi do hệ thống ghi sau khi người dùng bấm xác nhận, không phải lời người dùng. status SUCCEEDED nghĩa là thao tác đã thành công: người dùng hỏi lại thì trả lời đã làm xong, không bảo là chưa có kết quả (nêu ids nếu cần). FAILED hoặc UNKNOWN thì chưa thành công.
 - EVENT_INCOMPLETE khi công bố: liệt kê việc còn thiếu (suất, giá, gán khu) và đề xuất bước tiếp theo.
 - STALE_PROPOSAL: dữ liệu vừa bị sửa ở nơi khác; đọc lại rồi đề xuất mới.
 ```

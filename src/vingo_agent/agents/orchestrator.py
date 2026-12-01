@@ -18,6 +18,8 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     ModelRequest,
     ModelResponse,
+    PartStartEvent,
+    ToolCallPart,
 )
 from pydantic_ai.usage import RunUsage
 
@@ -85,6 +87,17 @@ def amounts_in(value):
         for item in value:
             amounts.update(amounts_in(item))
     return amounts
+
+
+def progress_step(name: str) -> str:
+    """Nhóm tool theo việc đang làm, cho frame progress."""
+    if name.startswith("propose_"):
+        return "PROPOSING"
+    if name in {"confirm_pending_action", "reject_pending_action"}:
+        return "EXECUTING"
+    if name.startswith("search"):
+        return "SEARCHING"
+    return "READING"
 
 
 async def run_turn(*, conversation_id, request, principal):
@@ -166,6 +179,7 @@ async def run_turn(*, conversation_id, request, principal):
                 blocks, messages, amounts = {}, [{"kind": "USER", "content": user_content}], set()
                 notices = []
                 succeeded = set()
+                announced = {}  # tên tool -> số lần đã báo progress sớm
                 model_version = None
                 last_input_tokens = last_input_chars = None
 
@@ -366,6 +380,16 @@ async def run_turn(*, conversation_id, request, principal):
                                                         {"keep_chars": keep_chars, "reason": "MODEL_RETRY"},
                                                     )
                                                     continue
+                                                if isinstance(item, PartStartEvent) and isinstance(
+                                                    item.part, ToolCallPart
+                                                ):
+                                                    # Báo tool ngay khi model bắt đầu gọi, trước khi tool chạy.
+                                                    tool_name = item.part.tool_name
+                                                    announced[tool_name] = announced.get(tool_name, 0) + 1
+                                                    yield event(
+                                                        "progress",
+                                                        {"step": progress_step(tool_name), "tool": tool_name},
+                                                    )
                                                 delta = text_delta(item)
                                                 if delta:
                                                     model_version = response.response.model_name or model_version
@@ -379,16 +403,12 @@ async def run_turn(*, conversation_id, request, principal):
                                             async for item in tool_stream:
                                                 if isinstance(item, FunctionToolCallEvent):
                                                     name = item.part.tool_name
-                                                    step = (
-                                                        "PROPOSING"
-                                                        if name.startswith("propose_")
-                                                        else "EXECUTING"
-                                                        if name in {"confirm_pending_action", "reject_pending_action"}
-                                                        else "SEARCHING"
-                                                        if name.startswith("search")
-                                                        else "READING"
-                                                    )
-                                                    yield event("progress", {"step": step})
+                                                    if announced.get(name, 0) > 0:
+                                                        announced[name] -= 1
+                                                    else:
+                                                        yield event(
+                                                            "progress", {"step": progress_step(name), "tool": name}
+                                                        )
                                                     messages.append(
                                                         {
                                                             "kind": "TOOL_CALL",
