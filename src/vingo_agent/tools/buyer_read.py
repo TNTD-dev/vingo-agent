@@ -204,6 +204,8 @@ async def list_my_orders(
 async def get_order(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
     """Xem trạng thái mới nhất, chi tiết vé, tổng tiền và hạn giữ chỗ của đơn. Truyền mã đơn (EV0001). → getOrder"""
     try:
+        if ctx.deps.principal.role != "BUYER":
+            raise ToolError("FORBIDDEN")
         order_id = await resolve_order(ctx.deps, order)
     except ToolError as err:
         return fail("getOrder", err)
@@ -214,6 +216,8 @@ async def get_payment(ctx: RunContext[TurnDeps], order: OrderRef) -> dict:
     """Tra cùng get_order khi người dùng hỏi đã thanh toán chưa. Truyền mã đơn (EV0001). Trả trạng thái, số tiền và
     hạn thanh toán. → getPayment"""
     try:
+        if ctx.deps.principal.role != "BUYER":
+            raise ToolError("FORBIDDEN")
         order_id = await resolve_order(ctx.deps, order)
     except ToolError as err:
         return fail("getPayment", err)

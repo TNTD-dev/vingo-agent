@@ -321,11 +321,21 @@ async def test_A05_seatLayout_grantsVenueRef_forFollowUpVenueReads(admin):
     assert venue_route.called
 
 
-@pytest.mark.parametrize(("tier", "price"), [({"name": "VIP", "price": 500000}, 500000), (None, None)])
+@pytest.mark.parametrize(
+    ("tier", "seat_price", "price"),
+    [
+        ({"name": "VIP", "price": 500000}, None, 500000),
+        (None, None, None),
+        ({"name": "VIP", "price": 500000}, {"price": 450000}, 450000),
+        # Ghế chưa có SKU (suất chưa bán): backend gửi price=null, block không được ghi giá hạng.
+        ({"name": "VIP", "price": 500000}, {"price": None}, None),
+    ],
+    ids=["tier-only", "no-tier", "seat-price", "seat-unsellable"],
+)
 @respx.mock
-async def test_admin_seatmap_carriesZoneTierPrice_toModelAndBlock(admin, tier, price):
+async def test_admin_seatmap_usesSeatPrice_elseZoneTierPrice(admin, tier, seat_price, price):
     admin.refs.update({("SHOWTIME", SHOWTIME), ("ZONE", ZONE)})
-    raw = seatmap([seat(1, "BLOCKED")])
+    raw = seatmap([seat(1, "BLOCKED") | (seat_price or {})])
     if tier is not None:
         raw["zones"][0]["tier"] = tier
     respx.get(SEATMAP_PATH).respond(200, json=raw)

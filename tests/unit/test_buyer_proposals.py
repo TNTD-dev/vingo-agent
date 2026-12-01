@@ -340,7 +340,7 @@ def test_loadSpecs_registersAllFourBuyerTools():
     "tool,args",
     [
         (p.propose_hold_seats, (SHOW, ZONE, 2)),
-        (p.propose_create_payment, ("O1",)),
+        (p.propose_create_payment, (str(ORDER),)),
         (p.propose_cancel_order, (str(ORDER),)),
         (p.propose_resend_my_ticket, (TICKET,)),
     ],

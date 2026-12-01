@@ -103,12 +103,41 @@ OrderRef = Annotated[
 ]
 
 
+ORDER_CODE_LOOKUP_PAGES = 5
+
+
+async def _find_own_order(deps: TurnDeps, code: str) -> UUID | None:
+    """Tìm mã đơn trong đơn của chính user (listMyOrders) rồi ghi Ref; chỉ dùng khi mã chưa có trong hội thoại."""
+    cursor = None
+    for _ in range(ORDER_CODE_LOOKUP_PAGES):
+        raw = await deps.backend.read("listMyOrders", query={"limit": 20} | ({"cursor": cursor} if cursor else {}))
+        if not isinstance(raw, dict) or not isinstance(raw.get("data"), list):
+            raise ToolError("INVALID_TOOL_RESULT")
+        for item in raw["data"]:
+            if isinstance(item, dict) and isinstance(item.get("code"), str) and item["code"].upper() == code:
+                try:
+                    order_id = UUID(str(item["id"]))
+                except (KeyError, ValueError):
+                    raise ToolError("INVALID_TOOL_RESULT") from None
+                await record_refs(deps, "ORDER", [order_id])
+                await record_ref_codes(deps, "ORDER", {order_id: code})
+                return order_id
+        cursor = raw.get("next_cursor")
+        if not cursor:
+            return None
+    return None
+
+
 async def resolve_order(deps: TurnDeps, order: str) -> UUID:
-    """Mã đơn → order_id qua Ref ORDER của hội thoại; chuỗi UUID giữ nguyên. Caller vẫn gọi require_ref (G5)."""
+    """Mã đơn → order_id. Mã chưa có Ref thì tìm trong đơn của chính user (backend chỉ trả đơn của user này),
+    nên ID vẫn có nguồn trong hội thoại. Chuỗi UUID giữ nguyên; caller vẫn gọi require_ref (G5)."""
     try:
         return UUID(order)
     except ValueError:
-        order_id = await repositories.find_ref_by_code(deps.conversation_id, "ORDER", order.upper())
-        if order_id is None:
-            raise ToolError("INVALID_REFERENCE") from None
-        return order_id
+        code = order.upper()
+    order_id = await repositories.find_ref_by_code(deps.conversation_id, "ORDER", code)
+    if order_id is None:
+        order_id = await _find_own_order(deps, code)
+    if order_id is None:
+        raise ToolError("INVALID_REFERENCE")
+    return order_id

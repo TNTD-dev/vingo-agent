@@ -234,7 +234,7 @@ Output Guard kiểm tra text cuối sau khi áp dụng `text.reset`. Cảnh báo
 
 | Mục | Quy ước |
 |---|---|
-| ID / Ref | UUID. Mọi ID trong tham số phải là **Ref**: ID đã xuất hiện trong kết quả tool, UI selection hoặc kết quả thực thi của chính hội thoại này, đúng loại. Ref lưu ở bảng `resource_ref`, không hết hạn (backend vẫn kiểm quyền mỗi lần gọi). Riêng tool đơn hàng của Buyer nhận `order` là mã đơn (`EV0001`) vì model hay chép sai UUID 36 ký tự: mã ghi kèm Ref ORDER khi `list_my_orders` trả về và chỉ tra trong hội thoại; chuỗi UUID (đơn user chọn trên web) vẫn được nhận. |
+| ID / Ref | UUID. Mọi ID trong tham số phải là **Ref**: ID đã xuất hiện trong kết quả tool, UI selection hoặc kết quả thực thi của chính hội thoại này, đúng loại. Ref lưu ở bảng `resource_ref`, không hết hạn (backend vẫn kiểm quyền mỗi lần gọi). Riêng tool đơn hàng của Buyer nhận `order` là mã đơn (`EV0001`) vì model hay chép sai UUID 36 ký tự: mã ghi kèm Ref ORDER khi `list_my_orders` trả về; mã chưa có trong hội thoại thì tool tự tìm trong đơn của chính user (`listMyOrders`, tối đa 5 trang) rồi ghi Ref, nên ID vẫn có nguồn. Chuỗi UUID (đơn user chọn trên web) vẫn được nhận, không tra thêm. |
 | Thời gian | ISO 8601 có offset. Ngày người dùng nói hiểu theo `Asia/Ho_Chi_Minh`. Khoảng thời gian luôn `[from, to)`: "ngày 5/12" = `[05/12 00:00+07, 06/12 00:00+07)`; "cuối tuần này" = thứ Bảy 00:00 đến thứ Hai 00:00. |
 | Tiền | Số nguyên VND. |
 | Phân trang | `limit` mặc định 10, tối đa 20; `cursor` từ kết quả trước. |
@@ -318,7 +318,7 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 | `list_admin_events` | `listAdminEvents` | `q?, status?, cursor?, limit?` | `items:[{event_id,title,category,status,visible}]` | AdminTable |
 | `get_admin_event` | `getAdminEvent` | `event_id` | `event_id,title,category,status,visible,layout_id,showtimes:[{showtime_id,starts_at,status,layout_id}],price_tiers:[{price_tier_id,name,price,color}],zone_prices:[{zone_id,price_tier_id,display_name}]` | — |
 | `admin_list_tickets` | `adminListTickets` | `showtime_id?, order_id?, code?, status?, cursor?, limit?` (ít nhất một bộ lọc) | `items:[TicketView]` (không email, SĐT, QR) | AdminTable |
-| `get_seatmap` | `getSeatmap` | `showtime_id, zone_id, row?` | Suất thuộc sự kiện công khai. `kind, available_count, seats:[{seat_id,row,number,status,price}]`, tối đa 60 ghế ở mọi trạng thái; `price` là giá hạng của khu, null khi khu chưa gán hạng | SeatMap |
+| `get_seatmap` | `getSeatmap` | `showtime_id, zone_id, row?` | Suất thuộc sự kiện công khai. `kind, available_count, seats:[{seat_id,row,number,status,price}]`, tối đa 60 ghế ở mọi trạng thái; `price` là giá của ghế backend trả (null khi ghế không bán được); backend không gửi thì dùng giá hạng của khu | SeatMap |
 | `get_seat_layout_zone` | `getSeatLayoutZone` | `layout_id, zone_id` | `layout_id,zone_id,name,code,kind,capacity,rows:[{row_label,seats:[{seat_id,number}]}]`; khu đứng có `rows=null` | — |
 | `get_admin_layout_tree` | `getAdminLayoutTree` | `venue_id, layout_type: FOOTBALL\|CONCERT, cursor?, limit?` | Các phiên bản sơ đồ theo loại, mới trước | AdminTable |
 | `get_zone_prices_preview` | `previewZonePrices` (POST, không ghi) | `event_id, assignments:[{zone_id, price_tier_id}]` | Số SKU sẽ tạo theo khu | — |

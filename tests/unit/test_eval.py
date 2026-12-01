@@ -437,18 +437,22 @@ async def test_judge_neverPassesKnownCanaryToModel_orReport():
     ],
     ids=["same-metric", "wrong-value", "other-metric-not-paired"],
 )
-def test_A01_blockFacts_pairStatCardsByMetricAndRange_withoutIds(metric, value, expected):
-    # Backend trả UTC, block giữ giờ VN: cùng khoảng thời gian vẫn phải ghép được.
+def test_A01_blockFacts_pairStatCardsByMetric_withoutIds(metric, value, expected):
+    # Dạng MetricResult thô của backend: không có from/to (projection của agent mới thêm vào).
     results = [
         {
             "operation": "queryMetric",
             "data": {
                 "metric": "revenue",
-                "from": "2026-10-31T17:00:00Z",
-                "to": "2026-11-30T17:00:00Z",
+                "unit": "VND",
+                "filters": {},
+                "computed_at": "2026-12-01T04:50:51Z",
                 "value": 5000000,
+                "definition": "SUM(quantity * unit_price) of PAID orders; time = paid_at; VND",
             },
-        }
+        },
+        # Dashboard thô không có trường metric nên không bị ghép với StatCards của query_metric.
+        {"operation": "getAdminDashboard", "data": {"current": {"revenue": 1}, "revenue": {"series": []}}},
     ]
     blocks = [
         {
