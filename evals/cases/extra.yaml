@@ -272,6 +272,11 @@
         tools:
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: PENDING
@@ -311,6 +316,15 @@
         - get_order
         - get_payment
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+          get_payment:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
+          get_payment:
+            order: '{{ord_b1}}'
         blocks:
         - type: PaymentStatus
           status: OPEN
@@ -323,6 +337,11 @@
         tools:
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: EXPIRED
@@ -336,6 +355,11 @@
         tools:
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: CANCELLED
@@ -349,6 +373,11 @@
         tools:
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: PAID
