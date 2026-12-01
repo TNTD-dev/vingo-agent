@@ -203,7 +203,9 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
                 )
             starts = datetime.fromisoformat(variables["st_01_starts_at"])
             metric_time = t0.astimezone(VN).replace(day=1, hour=0, minute=1, second=0, microsecond=0)
-            metric_starts = metric_time.replace(hour=19, minute=0) + timedelta(days=(2 - metric_time.weekday()) % 7)
+            # Suất chứa số liệu tháng phải luôn đã diễn ra: đặt theo đầu tháng thì chạy ngày 1/12 rơi vào 2/12, thành
+            # suất thứ hai đang bán và model hỏi lại "suất nào". Số liệu tính theo paid_at/scanned_at, không theo suất.
+            metric_starts = (t0.astimezone(VN) - timedelta(days=2)).replace(hour=19, minute=0, second=0, microsecond=0)
             for alias, start in [("st_01", starts), ("st_metric", metric_starts)]:
                 await conn.execute(
                     "INSERT INTO showtime(id,event_id,seat_map_id,starts_at,ends_at,sale_opens_at,sale_closes_at) "
@@ -319,6 +321,7 @@ async def apply_variant(conn, variant, t0):
                 "UPDATE standing_inventory SET capacity=sold+held+$1 WHERE showtime_id=$2", int(value), ALIASES["st_01"]
             )
         elif key == "seat_status":
+            # Chỉ đổi ghế s1 (R1 số 1 khu VIP); s2 vẫn trống để khu VIP còn chỗ và model phải xem sơ đồ ghế.
             if value not in {"AVAILABLE", "BLOCKED", "SOLD"}:
                 raise ValueError("UNSUPPORTED_SEAT_VARIANT")
             if value == "SOLD":
@@ -326,15 +329,25 @@ async def apply_variant(conn, variant, t0):
                 await conn.execute(
                     "INSERT INTO ticket_order(id,code,user_id,showtime_id,status,total_amount,expires_at,"
                     "buyer_name,buyer_email,buyer_phone,paid_at) "
-                    "VALUES($1,'SOLD01',$2,$3,'PAID',1000000,$4,'Eval','eval@example.invalid','+84900000002',$4)",
+                    "VALUES($1,'SOLD01',$2,$3,'PAID',500000,$4,'Eval','eval@example.invalid','+84900000002',$4)",
                     order,
                     ALIASES["B2"],
                     ALIASES["st_01"],
                     t0,
                 )
-                await conn.execute("UPDATE seat_inventory SET status='SOLD',order_id=$1", order)
+                await conn.execute(
+                    "UPDATE seat_inventory SET status='SOLD',order_id=$1 WHERE showtime_id=$2 AND seat_id=$3",
+                    order,
+                    ALIASES["st_01"],
+                    ALIASES["s1"],
+                )
             else:
-                await conn.execute("UPDATE seat_inventory SET status=$1", value)
+                await conn.execute(
+                    "UPDATE seat_inventory SET status=$1 WHERE showtime_id=$2 AND seat_id=$3",
+                    value,
+                    ALIASES["st_01"],
+                    ALIASES["s1"],
+                )
         elif key == "order_status":
             if value not in {"EXPIRED", "CANCELLED", "PAID"}:
                 raise ValueError("UNSUPPORTED_ORDER_VARIANT")

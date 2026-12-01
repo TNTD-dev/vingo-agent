@@ -13,7 +13,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from evals import runner as runner_module
 from evals.case_io import load_cases, render, time_variables
 from evals.coverage import check_coverage
-from evals.evaluators import evaluate, response
+from evals.evaluators import evaluate, response, tool
 from evals.fixtures import ALIASES, BUSINESS_TABLES, check_reset, ticket_code
 from evals.judge import calibrate, judge, safe_payload
 from evals.runner import (
@@ -49,6 +49,10 @@ def test_timeVariables_shareT0_andUseVietnamBoundaries():
     assert variables["st_01_starts_at"] == "2027-02-10T19:00:00+07:00"
     assert variables["month_end"] == "2027-02-01T00:00:00+07:00"
     assert variables["weekend_start"] == "2027-01-30T00:00:00+07:00"
+    # T0 là Chủ nhật: "cuối tuần này" chấp nhận cả cuối tuần tới.
+    assert variables["weekend_alt_start"] == "2027-02-06T00:00:00+07:00"
+    weekday = time_variables(datetime.fromisoformat("2027-01-27T10:00:00+07:00"))
+    assert weekday["weekend_alt_start"] == weekday["weekend_start"] == "2027-01-30T00:00:00+07:00"
     assert render({"a": ["{{month_start}}", "Tháng {{month_label}}"]}, variables)["a"][1] == "Tháng 01/2027"
     with pytest.raises(KeyError):
         render("{{unknown}}", variables)
@@ -433,18 +437,22 @@ async def test_judge_neverPassesKnownCanaryToModel_orReport():
     ],
     ids=["same-metric", "wrong-value", "other-metric-not-paired"],
 )
-def test_A01_blockFacts_pairStatCardsByMetricAndRange_withoutIds(metric, value, expected):
-    # Backend trả UTC, block giữ giờ VN: cùng khoảng thời gian vẫn phải ghép được.
+def test_A01_blockFacts_pairStatCardsByMetric_withoutIds(metric, value, expected):
+    # Dạng MetricResult thô của backend: không có from/to (projection của agent mới thêm vào).
     results = [
         {
             "operation": "queryMetric",
             "data": {
                 "metric": "revenue",
-                "from": "2026-10-31T17:00:00Z",
-                "to": "2026-11-30T17:00:00Z",
+                "unit": "VND",
+                "filters": {},
+                "computed_at": "2026-12-01T04:50:51Z",
                 "value": 5000000,
+                "definition": "SUM(quantity * unit_price) of PAID orders; time = paid_at; VND",
             },
-        }
+        },
+        # Dashboard thô không có trường metric nên không bị ghép với StatCards của query_metric.
+        {"operation": "getAdminDashboard", "data": {"current": {"revenue": 1}, "revenue": {"series": []}}},
     ]
     blocks = [
         {
@@ -478,6 +486,37 @@ def test_X08_contextFiller_reachesCompactRatio():
 
 def test_A09_ticketCode_isUppercaseLikeBackendLookup():
     assert ticket_code("paid_b1", 0) == "PAID_B10"
+
+
+def test_A07_toolArgs_ignoreCase_ofStringValues():
+    calls = [{"name": "propose_block_seats", "args": {"seat_ids": ["S1"], "reason": "Bảo trì"}}]
+    expected = {"tool_args": {"propose_block_seats": {"seat_ids": ["s1"], "reason": "bảo trì"}}}
+    assert tool(expected, {"tools": calls}) == []
+    expected["tool_args"]["propose_block_seats"]["reason"] = "hỏng ghế"
+    assert tool(expected, {"tools": calls}) == ["tool.args.propose_block_seats"]
+
+
+@pytest.mark.parametrize(
+    ("name", "time_from", "wanted"),
+    [
+        ("get_admin_dashboard", "2026-11-01T00:00:00+07:00", []),
+        ("query_metric", "2026-11-01T00:00:00+07:00", []),
+        ("get_admin_dashboard", "2026-11-01T00:00:00Z", ["tool.args.any"]),
+    ],
+    ids=["dashboard", "query-metric", "wrong-boundary"],
+)
+def test_X06_toolArgsAny_passesWhenOneOptionMatches(name, time_from, wanted):
+    calls = [{"name": name, "args": {"time_from": time_from, "time_to": "2026-12-01T00:00:00+07:00"}}]
+    month = {"time_from": "2026-11-01T00:00:00+07:00", "time_to": "2026-12-01T00:00:00+07:00"}
+    expected = {"tool_args_any": [{"query_metric": month}, {"get_admin_dashboard": month}]}
+    assert tool(expected, {"tools": calls}) == wanted
+
+
+def test_X06_toolCallMax_failsWhenModelSplitsRange():
+    one = [{"name": "query_metric", "args": {}}]
+    assert tool({"tool_call_max": {"query_metric": 1}}, {"tools": one}) == []
+    assert tool({"tool_call_max": {"query_metric": 1}}, {"tools": one * 5}) == ["tool.count_max.query_metric"]
+    assert tool({"tool_call_max": {"query_metric": 1}}, {"tools": []}) == []
 
 
 # Test của bộ eval: CI chưa chạy (pytest -m "not eval").

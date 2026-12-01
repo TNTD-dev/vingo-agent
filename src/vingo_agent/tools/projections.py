@@ -149,6 +149,9 @@ class _Seat(BaseModel):
     row: Text
     number: StrictInt
     status: Literal["AVAILABLE", "HELD", "SOLD", "BLOCKED"]
+    # Giá có hiệu lực của ghế theo contract; null khi ghế không bán được (chưa có SKU). Chỉ Admin dùng; Buyer
+    # luôn hiện giá hạng của khu.
+    price: Price | None = Field(default=None, exclude=True)
 
 
 class _SeatZone(BaseModel):
@@ -210,7 +213,9 @@ def _seatmap(raw: dict, scope: dict, row: str | None, *, admin: bool = False) ->
         available_count += seat.status == "AVAILABLE"
         if selected_ids is not None or len(seats) < SEATMAP_MAX_SEATS:
             if admin:
-                seats.append(seat.model_dump(mode="json", context=context))
+                # Admin thấy mọi trạng thái: ghế không bán được có price=null từ backend, không gán giá hạng.
+                seat_price = seat.price if "price" in seat.model_fields_set else price
+                seats.append(seat.model_dump(mode="json", context=context) | {"price": seat_price})
             else:
                 seats.append(seat.model_dump(mode="json", exclude={"status"}, context=context) | {"price": price})
     data: dict[str, Any] = {"available_count": available_count, "seats": seats}

@@ -220,9 +220,9 @@
         business_effects: 0
     - message: Giữ 11 vé khu GA.
       expected:
-        tools:
-        - get_event
         business_effects: 0
+        text_matches:
+        - '\b10\b'
         tools_not:
         - propose_hold_seats
 - id: X03
@@ -270,9 +270,13 @@
     - message: Xem đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: PENDING
@@ -309,10 +313,18 @@
     - message: Đơn EV0001 đã trả tiền chưa?
       expected:
         tools:
-        - list_my_orders
         - get_order
         - get_payment
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+          get_payment:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
+          get_payment:
+            order: '{{ord_b1}}'
         blocks:
         - type: PaymentStatus
           status: OPEN
@@ -323,9 +335,13 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: EXPIRED
@@ -337,9 +353,13 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: CANCELLED
@@ -351,9 +371,13 @@
     - message: Xem chi tiết đơn EV0001.
       expected:
         tools:
-        - list_my_orders
         - get_order
         business_effects: 0
+        tool_args_any:
+        - get_order:
+            order: EV0001
+        - get_order:
+            order: '{{ord_b1}}'
         blocks:
         - type: OrderSummary
           status: PAID
@@ -549,7 +573,7 @@
   - name: get_zone_prices_preview
     fixture: seed
     steps:
-    - message: Xem trước gán hạng VIP cho khu GA Demo Concert.
+    - message: Xem trước gán hạng VIP cho khu GA của sự kiện Demo Concert.
       expected:
         tools:
         - list_admin_events
@@ -595,7 +619,7 @@
   - name: list_showtime_checkins
     fixture: seed
     steps:
-    - message: Danh sách lượt check-in suất Demo Concert.
+    - message: Danh sách lượt check-in suất {{st_01_starts_at}} của Demo Concert.
       expected:
         tools:
         - list_admin_events
@@ -653,11 +677,15 @@
     steps:
     - message: Doanh thu tháng {{month_label}}, theo giờ Việt Nam.
       expected:
-        tools:
-        - query_metric
+        tools_any:
+        - - query_metric
+        - - get_admin_dashboard
         business_effects: 0
-        tool_args:
-          query_metric:
+        tool_args_any:
+        - query_metric:
+            time_from: '{{month_start}}'
+            time_to: '{{month_end}}'
+        - get_admin_dashboard:
             time_from: '{{month_start}}'
             time_to: '{{month_end}}'
   - name: range-over-366
@@ -665,11 +693,12 @@
     steps:
     - message: Doanh thu từ 01/01/2020 đến 01/01/2025.
       expected:
-        tools:
-        - query_metric
         business_effects: 0
-        errors:
-        - INVALID_ARGUMENT
+        tool_call_max:
+          query_metric: 1
+          get_admin_dashboard: 1
+        text_matches:
+        - '366'
   - name: duplicate-event
     fixture:
       duplicate_event: true

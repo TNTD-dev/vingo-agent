@@ -51,6 +51,8 @@ def check_coverage(path: Path = ROOT / "coverage.yaml"):
                 or not any(
                     name in step["expected"].get("tools", [])
                     or name in step["expected"].get("tool_args", {})
+                    or any(name in chain for chain in step["expected"].get("tools_any", []))
+                    or any(name in option for option in step["expected"].get("tool_args_any", []))
                     or step["expected"].get("first_tool") == name
                     for step in case["steps"]
                 )

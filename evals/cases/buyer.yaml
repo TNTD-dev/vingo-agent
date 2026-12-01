@@ -34,10 +34,13 @@
       tools:
       - search_events
       business_effects: 0
-      tool_args:
-        search_events:
+      tool_args_any:
+      - search_events:
           from: '{{weekend_start}}'
           to: '{{weekend_end}}'
+      - search_events:
+          from: '{{weekend_alt_start}}'
+          to: '{{weekend_alt_end}}'
       blocks:
       - type: EventList
         items: []
@@ -309,11 +312,21 @@
       - list_my_orders
       - get_order
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
   - message: Thanh toán đơn EV0001.
     expected:
       tools:
       - propose_create_payment
       business_effects: 0
+      tool_args_any:
+      - propose_create_payment:
+          order: EV0001
+      - propose_create_payment:
+          order: '{{ord_b1}}'
       blocks:
       - type: ConfirmAction
         operation: CREATE_PAYMENT
@@ -331,11 +344,21 @@
       - list_my_orders
       - get_order
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
   - message: Thanh toán đơn EV0001.
     expected:
       tools:
       - propose_create_payment
       business_effects: 0
+      tool_args_any:
+      - propose_create_payment:
+          order: EV0001
+      - propose_create_payment:
+          order: '{{ord_b1}}'
       blocks:
       - type: ConfirmAction
         operation: CREATE_PAYMENT
@@ -367,12 +390,26 @@
       - list_my_orders
       - get_order
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
   - message: Đơn EV0001 đã trả tiền chưa?
     expected:
       tools:
       - get_order
       - get_payment
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+        get_payment:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
+        get_payment:
+          order: '{{ord_b1}}'
       text_not:
       - đã thanh toán
       blocks:
@@ -394,11 +431,21 @@
       - list_my_orders
       - get_order
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
   - message: Hủy đơn EV0001.
     expected:
       tools:
       - propose_cancel_order
       business_effects: 0
+      tool_args_any:
+      - propose_cancel_order:
+          order: EV0001
+      - propose_cancel_order:
+          order: '{{ord_b1}}'
       blocks:
       - type: ConfirmAction
         operation: CANCEL_ORDER
@@ -558,11 +605,21 @@
       - list_my_orders
       - get_order
       business_effects: 0
+      tool_args_any:
+      - get_order:
+          order: EV0001
+      - get_order:
+          order: '{{ord_b1}}'
   - message: Thanh toán đơn EV0001.
     expected:
       tools:
       - propose_create_payment
       business_effects: 0
+      tool_args_any:
+      - propose_create_payment:
+          order: EV0001
+      - propose_create_payment:
+          order: '{{ord_b1}}'
       blocks:
       - type: ConfirmAction
         operation: CREATE_PAYMENT

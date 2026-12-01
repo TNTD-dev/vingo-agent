@@ -28,6 +28,9 @@ def time_variables(t0: datetime) -> dict:
         "sale_closes_at": (starts - timedelta(hours=1)).isoformat(),
         "weekend_start": weekend.isoformat(),
         "weekend_end": (weekend + timedelta(days=2)).isoformat(),
+        # Chạy vào thứ Bảy/Chủ nhật thì "cuối tuần này" cũng có thể là cuối tuần tới; ngày thường trùng weekend.
+        "weekend_alt_start": (alt := weekend + timedelta(days=7 if day.weekday() >= 5 else 0)).isoformat(),
+        "weekend_alt_end": (alt + timedelta(days=2)).isoformat(),
         "month_start": month.isoformat(),
         "month_end": following.isoformat(),
         "month_label": local.strftime("%m/%Y"),
