@@ -101,6 +101,7 @@ def event_detail():
         ],
         "price_tiers": [{"id": TIER, "name": "VIP", "price": 500_000, "color": "#1a2b3c", **PRIVATE}],
         "zone_prices": [],
+        "disabled_zone_ids": [ZONE],
     }
 
 

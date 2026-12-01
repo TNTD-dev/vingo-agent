@@ -9,7 +9,14 @@ from pydantic import Field
 from pydantic_ai import RunContext
 
 from vingo_agent.actions.proposals import Operation
-from vingo_agent.actions.specs.admin_workflows import get_showtime, read_event, snapshot
+from vingo_agent.actions.specs.admin_workflows import (
+    get_showtime,
+    layout_zone_map,
+    read_event,
+    read_layout,
+    snapshot,
+    zone_sales_snapshot,
+)
 from vingo_agent.persistence.uploads import get_uploads
 from vingo_agent.tools.base import ToolError, TurnDeps, require_ref
 from vingo_agent.tools.catalog import as_record, rows, timestamp, uuid_text
@@ -17,6 +24,7 @@ from vingo_agent.tools.proposals import _admin_proposal
 
 Reason = Annotated[str, Field(min_length=3, max_length=500)]
 LayoutName = Annotated[str, Field(min_length=1, max_length=200)]
+ZoneIdList = Annotated[list[UUID], Field(min_length=1, max_length=200)]
 
 
 def _required(value, *, minimum=1):
@@ -183,9 +191,57 @@ async def propose_seat_layout(
     return path, body, display
 
 
+@_admin_proposal(Operation.UPDATE_ZONE_SALES)
+async def propose_update_zone_sales(
+    ctx: RunContext[TurnDeps], event_id: UUID, zone_ids: ZoneIdList, sales_enabled: bool
+) -> dict:
+    """Đề xuất bật hoặc tắt bán một hay nhiều khu của sự kiện DRAFT. → updateZoneSales"""
+    await require_ref(ctx.deps, "EVENT", event_id)
+    for zone_id in zone_ids:
+        await require_ref(ctx.deps, "ZONE", zone_id)
+    path = {"event_id": str(event_id)}
+    event = await read_event(ctx.deps.backend, path["event_id"])
+    status = event.get("status")
+    if status != "DRAFT":
+        if status in {"PUBLISHED", "CANCELLED"}:
+            raise ToolError("EVENT_LOCKED")
+        raise ToolError("INVALID_TOOL_RESULT")
+    if not event.get("seat_layout_id"):
+        raise ToolError("VALIDATION_ERROR")
+    layout_id = uuid_text(event["seat_layout_id"])
+    layout = await read_layout(ctx.deps.backend, layout_id)
+    before = zone_sales_snapshot(event, layout, [str(z) for z in zone_ids])
+    zones = layout_zone_map(layout)
+    disabled_set = set(before["disabled_zone_ids"])
+    display_names = {}
+    for assignment in rows(event, "zone_prices"):
+        zid = uuid_text(assignment.get("zone_id"))
+        custom = assignment.get("display_name")
+        if custom is not None and not isinstance(custom, str):
+            raise ToolError("INVALID_TOOL_RESULT")
+        if isinstance(custom, str) and custom.strip():
+            display_names[zid] = custom.strip()
+
+    state_label = {True: "Bật bán", False: "Không bán"}
+    confirm_rows = [_row("Sự kiện", _required(event.get("title")))]
+    for zone_id in zone_ids:
+        zid = str(zone_id)
+        zone_info = zones[zid]
+        zone_name = display_names.get(zid) or zone_info["name"]
+        zone_code = zone_info["code"]
+        before_enabled = zid not in disabled_set
+        confirm_rows.append(
+            _row(f"{zone_name} ({zone_code})", f"{state_label[before_enabled]} → {state_label[sales_enabled]}")
+        )
+
+    body = {"zone_ids": [str(z) for z in zone_ids], "sales_enabled": sales_enabled}
+    return path, body, {"rows": confirm_rows}, {"before": before}
+
+
 ADMIN_WORKFLOW_TOOLS = (
     propose_cancel_event,
     propose_cancel_showtime,
     propose_seat_layout,
     propose_update_event_visibility,
+    propose_update_zone_sales,
 )

@@ -518,6 +518,12 @@ tools:
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
 - role: ADMIN
+  tool: propose_update_zone_sales
+  valid:
+  - tests/unit/test_admin_workflows.py::test_propose_updateZoneSales_formatsConfirmCardRowsAndSnapshotsLayoutAndSales
+  error:
+  - tests/unit/test_admin_workflows.py::test_propose_updateZoneSales_rejectsInvalidInputsAndLockedEvent_beforeWrite
+- role: ADMIN
   tool: confirm_pending_action
   valid:
   - A14

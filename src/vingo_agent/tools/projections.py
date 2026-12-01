@@ -385,6 +385,7 @@ class _AdminAssignment(BaseModel):
 
 class _AdminEventDetail(_AdminEvent):
     layout_id: UUID | None = Field(default=None, validation_alias="seat_layout_id")
+    disabled_zone_ids: list[UUID] = Field(default_factory=list)
     showtimes: list[_AdminShowtime]
     price_tiers: list[_AdminTier]
     zone_prices: list[_AdminAssignment]

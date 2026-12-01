@@ -117,14 +117,22 @@ def _tiers_match(current, desired):
 async def _reconcile_retry(operation, *, backend, payload):
     if "before" not in payload:
         return None
-    current = await _current(operation, backend, payload)
-    if current is None:
+    target, event = await read_target(
+        operation, backend=backend, path=payload["path"], event_id=payload.get("event_id")
+    )
+    if "layout_id" in payload and _patch_value(event, "seat_layout_id") != payload["layout_id"]:
         return None
+    current = snapshot(operation, target, payload["body"])
     desired = payload["body"]
     if operation == Operation.UPDATE_PRICE_TIERS:
         applied = _tiers_match(current, desired)
     elif operation == Operation.UPDATE_ZONE_PRICES:
-        applied = current == zone_prices({"zone_prices": desired})
+        disabled_ids = {uuid_text(zid) for zid in (event.get("disabled_zone_ids") or [])}
+        submitted_ids = {item["zone_id"] for item in desired}
+        preserved = [
+            row for row in payload["before"] if row["zone_id"] in disabled_ids and row["zone_id"] not in submitted_ids
+        ]
+        applied = current == zone_prices({"zone_prices": [*desired, *preserved]})
     else:
         expected = {field: _patch_value(desired, field) for field in desired}
         if operation == Operation.UPDATE_EVENT and desired.get("category") == "CONCERT":
