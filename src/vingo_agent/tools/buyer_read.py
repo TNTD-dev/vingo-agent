@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StrictInt
+from pydantic import AwareDatetime, Field, HttpUrl, StrictInt, TypeAdapter, ValidationError
 from pydantic_ai import RunContext
 
 from vingo_agent.tools import blocks, projections
@@ -36,6 +36,34 @@ _INPUT_REFS: dict[str, ResourceType] = {
 }
 
 
+_IMAGE_URL = TypeAdapter(HttpUrl)
+
+
+def _poster_url(raw: dict, *fields: str) -> str | None:
+    for field in fields:
+        url = raw.get(field)
+        try:
+            _IMAGE_URL.validate_python(url)
+        except ValidationError:
+            continue
+        return url
+    return None
+
+
+async def _showtime_header(deps: TurnDeps, event_id: UUID) -> dict:
+    try:
+        path = {"event_id": event_id}
+        raw = await deps.backend.read("getEvent", path=path)
+        event, _ = projections.project("getEvent", raw, role="BUYER", requested=path)
+    except ToolError:
+        return {}
+    return {
+        "event_title": event["title"],
+        "image_url": _poster_url(raw, "poster_mobile_url", "poster_desktop_url"),
+        "venue_name": event["venue_name"],
+    }
+
+
 async def _read(
     deps: TurnDeps,
     operation: str,
@@ -43,6 +71,7 @@ async def _read(
     ids: dict[str, UUID] | None = None,
     query: dict | None = None,
     row: str | None = None,
+    map_quantity: int | None = None,
     collection: str | None = None,
     records: tuple[ResourceType, ...] = (),
 ) -> dict:
@@ -55,7 +84,7 @@ async def _read(
             await require_ref(deps, _INPUT_REFS[field], value)
         path = {field: value for field, value in ids.items() if field != "zone_id"}
         params = {key: value for key, value in (query or {}).items() if value is not None}
-        if "zone_id" in ids:
+        if "zone_id" in ids and operation != "getAvailability":
             params["zone_id"] = str(ids["zone_id"])
         try:
             raw = await deps.backend.read(operation, path=path, query=params)
@@ -66,7 +95,15 @@ async def _read(
                 )
             raise
         observed_at = datetime.now(UTC)
-        data, truncated = projections.project(operation, raw, role=role, requested=ids, row=row)
+        block_fields = {}
+        requested = ids
+        if operation == "getAvailability":
+            requested = path
+            if "zone_id" in ids:
+                block_fields.update(zone_id=ids["zone_id"], quantity=map_quantity)
+        data, truncated = projections.project(
+            operation, raw, role=role, requested=requested, row=row, block_fields=block_fields
+        )
         for kind in records:
             items = data[collection] if collection else [data]
             field = f"{kind.lower()}_id"
@@ -76,7 +113,17 @@ async def _read(
                 if kind == "ORDER":
                     codes = {UUID(item[field]): item["code"] for item in items if item.get(field) and item.get("code")}
                     await record_ref_codes(deps, kind, codes)
-        block_data = data | ids if operation in ("getSeatmap", "suggestSeats") else data
+        # Poster chỉ dùng khi dựng block. Projection giữ nguyên thứ tự và chỉ cắt cuối danh sách.
+        if operation == "searchEvents":
+            block_fields["items"] = [
+                item | {"image_url": _poster_url(source, "poster_url")}
+                for item, source in zip(data["items"], raw["data"], strict=False)
+            ]
+        elif operation == "listEventShowtimes":
+            block_fields = await _showtime_header(deps, ids["event_id"])
+        elif operation in ("getSeatmap", "suggestSeats"):
+            block_fields = ids
+        block_data = data | block_fields
         block = blocks.build_block(operation, block_data, role=role)
         if block is not None:
             for index, previous in enumerate(deps.blocks):
@@ -139,10 +186,21 @@ async def list_event_showtimes(ctx: RunContext[TurnDeps], event_id: UUID) -> dic
     )
 
 
-async def get_availability(ctx: RunContext[TurnDeps], showtime_id: UUID) -> dict:
-    """Xem số chỗ còn, giá vé và loại khu đứng (STANDING) hoặc khu ngồi (SEATED) của suất. → getAvailability"""
+async def get_availability(
+    ctx: RunContext[TurnDeps],
+    showtime_id: UUID,
+    zone_id: UUID | None = None,
+    quantity: Annotated[int, Field(strict=True, ge=1, le=20)] | None = None,
+) -> dict:
+    """Xem số chỗ còn, giá vé và loại khu đứng (STANDING) hoặc khu ngồi (SEATED) của suất.
+
+    zone_id mở sẵn khu trên sơ đồ; quantity đặt trước số vé nếu đã biết. Vẫn trả dữ liệu mọi khu.
+    → getAvailability"""
+    ids = {"showtime_id": showtime_id}
+    if zone_id is not None:
+        ids["zone_id"] = zone_id
     return await _read(
-        ctx.deps, "getAvailability", ids={"showtime_id": showtime_id}, collection="zones", records=("ZONE",)
+        ctx.deps, "getAvailability", ids=ids, map_quantity=quantity, collection="zones", records=("ZONE",)
     )
 
 

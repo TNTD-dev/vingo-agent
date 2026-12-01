@@ -139,6 +139,8 @@ async def test_hold_createsOnlyTheSelectedPayload(ctx, respx_mock, seated):
     display = {
         "event": "Demo",
         "showtime": START,
+        "showtime_id": str(SHOW),
+        "zone_id": str(ZONE),
         "zone": "VIP" if seated else "GA",
         "quantity": 2,
         "unit_price": price,
@@ -146,8 +148,9 @@ async def test_hold_createsOnlyTheSelectedPayload(ctx, respx_mock, seated):
         "currency": "VND",
     }
     if seated:
-        display["seats"] = ["R1-12", "R1-11"]
-    stored(ctx, result, "HOLD_SEATS", {"path": {"showtime_id": str(SHOW)}, "body": body}, display)
+        display.update(seat_ids=[str(S2), str(SEAT)], seats=["R1-12", "R1-11"])
+    card = stored(ctx, result, "HOLD_SEATS", {"path": {"showtime_id": str(SHOW)}, "body": body}, display)
+    assert card.model_dump(mode="json")["display"] == display
 
 
 @pytest.mark.parametrize(
@@ -179,7 +182,17 @@ async def test_hold_withoutLabels_preservesSeatAndPriceWithoutCatalogScan(ctx, r
         result,
         "HOLD_SEATS",
         {"path": {"showtime_id": str(SHOW)}, "body": {"seat_ids": [str(SEAT)]}},
-        {"zone": "VIP", "quantity": 1, "seats": ["R1-11"], "unit_price": 250000, "total": 250000, "currency": "VND"},
+        {
+            "showtime_id": str(SHOW),
+            "zone_id": str(ZONE),
+            "seat_ids": [str(SEAT)],
+            "zone": "VIP",
+            "quantity": 1,
+            "seats": ["R1-11"],
+            "unit_price": 250000,
+            "total": 250000,
+            "currency": "VND",
+        },
     )
     event_requests = [call.request.url for call in respx_mock.calls if "/events" in call.request.url.path]
     assert event_requests == ([detail_url] if expect_event_read else [])

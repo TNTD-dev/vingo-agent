@@ -398,7 +398,7 @@ async def test_B03_turn_checksBudgetAndCurrentToolPrice(turn_env, monkeypatch, r
     req = SendMessageRequest(command_id=uuid4(), text="Ngân sách tổng 600 nghìn cho 2 vé, nên chọn khu nào?")
     events = [e async for e in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
     assert route.call_count == 1 and events[-1].type == "turn.completed"
-    assert [e.payload["type"] for e in events if e.type == "block"] == (["ZoneAvailability"] if valid_result else [])
+    assert [e.payload["type"] for e in events if e.type == "block"] == (["SeatMap"] if valid_result else [])
     assert [e.payload for e in events if e.type == "notice"] == (
         [] if valid_result else [{"level": "WARN", "text": "Giá chính xác xem trên thẻ."}]
     )
@@ -498,7 +498,96 @@ async def test_turn_progressPrecedesToolAndBuildsBlock(
         assert blocks[0]["payload"]["showtime_id"] == str(SHOW)
         assert blocks[0]["payload"]["zone_id"] == str(ZONE)
     kinds = [e.type for e in events]
-    assert kinds.index("progress") < kinds.index("block") < kinds.index("text.delta")
+    assert kinds.index("progress") < kinds.index("block")
+    if block_type == "SeatMap":
+        assert kinds.index("text.delta") < kinds.index("block") < kinds.index("turn.completed")
+    else:
+        assert kinds.index("block") < kinds.index("text.delta")
+
+
+async def test_turn_reportsLatestSeatMapToModel_whenTwoZonesAreSuggested(turn_env, monkeypatch, respx_mock):
+    from pydantic_ai.models.function import DeltaToolCall
+
+    from vingo_agent.context.builder import history_messages
+
+    principal, cid, tid, mocks = turn_env
+    second_zone = uuid4()
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    monkeypatch.setattr(o.repo, "add_refs", AsyncMock())
+    route = f"{get_settings().backend_url}/showtimes/{SHOW}/seat-suggestions"
+    seat_ids = {zone: [str(uuid4()), str(uuid4())] for zone in (ZONE, second_zone)}
+    for zone, ids in seat_ids.items():
+        raw = suggestion() | {"zone_id": str(zone)}
+        for seat_data, seat_id in zip(raw["seats"], ids, strict=True):
+            seat_data["seat_id"] = seat_id
+        respx_mock.get(route, params={"zone_id": str(zone), "quantity": "2"}).respond(json=raw)
+
+    async def respond(messages, info):
+        results = [part.content for m in messages for part in m.parts if part.part_kind == "tool-return"]
+        if len(results) < 2:
+            zone = (ZONE, second_zone)[len(results)]
+            args = {"showtime_id": str(SHOW), "zone_id": str(zone), "quantity": 2}
+            yield {
+                0: DeltaToolCall(
+                    name="suggest_seats", json_args=json.dumps(args), tool_call_id=f"suggest-{len(results)}"
+                )
+            }
+        else:
+            assert [result["meta"].get("current_seat_map") for result in results] == [
+                {"showtime_id": str(SHOW), "zone_id": str(zone)} for zone in (ZONE, second_zone)
+            ]
+            yield "Mình đã chọn sẵn hai ghế trên sơ đồ."
+
+    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond))
+    events = [e async for e in await o.run_turn(conversation_id=cid, request=request(), principal=principal)]
+    assert events[-1].type == "turn.completed"
+    streamed = [e.payload for e in events if e.type == "block"]
+    assert [(block["type"], block["payload"]["zone_id"]) for block in streamed] == [("SeatMap", str(second_zone))]
+    assert [seat["seat_id"] for seat in streamed[0]["payload"]["seats"]] == seat_ids[second_zone]
+
+    rows = mocks["append_messages"].call_args.args[2]
+    history = history_messages(None, [row | {"turn_id": tid} for row in rows])
+    results = [part.content for m in history for part in m.parts if part.part_kind == "tool-return"]
+    latest = results[-1]
+    assert latest["meta"]["current_seat_map"] == {"showtime_id": str(SHOW), "zone_id": str(second_zone)}
+    assert [seat["seat_id"] for seat in latest["data"]["seats"]] == seat_ids[second_zone]
+    assert mocks["transition_turn"].call_args.kwargs["final_text_and_blocks"]["blocks"] == streamed
+
+
+async def test_turn_suppressesSeatMapInStreamAndSavedBlocks_whenHoldProposed(turn_env, monkeypatch, respx_mock):
+    from pydantic_ai.models.function import DeltaToolCall
+
+    from vingo_agent.tools import proposals
+
+    principal, cid, _, mocks = turn_env
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    monkeypatch.setattr(o.repo, "add_refs", AsyncMock())
+    monkeypatch.setattr(proposals.pending, "create", AsyncMock(return_value=(uuid4(), 1)))
+    backend = get_settings().backend_url
+    raw = availability()
+    raw["zones"][0]["kind"] = "STANDING"
+    availability_route = respx_mock.get(f"{backend}/showtimes/{SHOW}/availability").respond(json=raw)
+    respx_mock.get(f"{backend}/orders").respond(json={"data": []})
+
+    async def respond(messages, info):
+        returns = [part.tool_call_id for m in messages for part in m.parts if part.part_kind == "tool-return"]
+        args = {"showtime_id": str(SHOW)}
+        if not returns:
+            yield {0: DeltaToolCall(name="get_availability", json_args=json.dumps(args), tool_call_id="availability")}
+        elif "hold" not in returns:
+            args.update(zone_id=str(ZONE), quantity=1)
+            yield {0: DeltaToolCall(name="propose_hold_seats", json_args=json.dumps(args), tool_call_id="hold")}
+        else:
+            yield "Bấm xác nhận để giữ vé."
+
+    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond))
+    req = SendMessageRequest(command_id=uuid4(), text="Giữ một vé khu A cho tôi.")
+    events = [e async for e in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
+    assert availability_route.call_count == 2
+    assert events[-1].type == "turn.completed"
+    streamed = [e.payload for e in events if e.type == "block"]
+    assert [(block["type"], block["payload"]["operation"]) for block in streamed] == [("ConfirmAction", "HOLD_SEATS")]
+    assert mocks["transition_turn"].call_args.kwargs["final_text_and_blocks"]["blocks"] == streamed
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), ConnectionError()])

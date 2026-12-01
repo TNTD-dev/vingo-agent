@@ -21,6 +21,7 @@ START = "2026-11-28T19:00:00+07:00"
 END = "2026-11-28T21:00:00+07:00"
 SALE = "2026-11-01T00:00:00+07:00"
 PRICE = 500_000
+POSTER = "https://cdn.example.test/poster.webp"
 PRIVATE = {"buyer": {"email": "private"}, "qr_token": "private", "payment_url": "private", "token": "private"}
 
 
@@ -215,7 +216,9 @@ def ticket():
 
 
 async def test_searchEvents_sendsKeywordAndCity_andBuildsEventList(ctx, respx_mock):
-    route = respx_mock.get(URL + "/events").respond(json={"data": [event()], "next_cursor": "next"})
+    route = respx_mock.get(URL + "/events").respond(
+        json={"data": [event() | {"poster_url": POSTER}], "next_cursor": "next"}
+    )
     result = await buyer_read.search_events(ctx, q="Demo concert", city="Hà Nội")
     assert dict(route.calls.last.request.url.params) == {"q": "Demo concert", "city": "Hà Nội", "limit": "10"}
     item = {
@@ -231,7 +234,7 @@ async def test_searchEvents_sendsKeywordAndCity_andBuildsEventList(ctx, respx_mo
         "items": [item | {"category": "CONCERT"}],
         "next_cursor": "next",
     }
-    assert payload(ctx) == {"type": "EventList", "items": [item]}
+    assert payload(ctx) == {"type": "EventList", "items": [item | {"category": "CONCERT", "image_url": POSTER}]}
 
 
 async def test_searchEvents_keepsWeekendOffsetAndAllFilters_fromToolSchema(ctx, respx_mock):
@@ -291,24 +294,37 @@ async def test_getEvent_acceptsThirtyTicketsPerOrder(ctx, respx_mock):
     assert success(ctx, result, "getEvent")["max_tickets_per_order"] == 30
 
 
-async def test_listEventShowtimes_recordsShowtimeAndBuildsList(ctx, respx_mock):
+@pytest.mark.parametrize("poster_field", ["poster_mobile_url", "poster_desktop_url"])
+async def test_listEventShowtimes_recordsShowtimeAndBuildsList(ctx, respx_mock, poster_field):
+    detail = respx_mock.get(f"{URL}/events/{EVENT}").respond(json=event_detail() | {poster_field: POSTER})
     respx_mock.get(f"{URL}/events/{EVENT}/showtimes").respond(json={"data": [showtime()]})
     item = {"showtime_id": str(SHOW), "starts_at": START, "venue_name": "Sân", "status": "ON_SALE", "sold_out": False}
     result = await buyer_read.list_event_showtimes(ctx, EVENT)
     assert success(ctx, result, "listEventShowtimes", refs=[("SHOWTIME", [SHOW])], block=blocks.ShowtimeList) == {
         "items": [item | {"ends_at": END, "sale_opens_at": SALE}]
     }
-    assert payload(ctx) == {"type": "ShowtimeList", "items": [item]}
+    assert detail.call_count == 1
+    assert payload(ctx) == {
+        "type": "ShowtimeList",
+        "items": [item | {"sale_opens_at": SALE}],
+        "event_title": "Demo",
+        "venue_name": "Sân",
+        "image_url": POSTER,
+    }
 
 
-async def test_listEventShowtimes_acceptsMissingVenue(ctx, respx_mock):
+async def test_listEventShowtimes_acceptsMissingVenue_whenEventLookupFails(ctx, respx_mock):
+    detail = respx_mock.get(f"{URL}/events/{EVENT}").respond(404)
     raw = showtime()
     del raw["venue"]
     respx_mock.get(f"{URL}/events/{EVENT}/showtimes").respond(json={"data": [raw]})
     result = await buyer_read.list_event_showtimes(ctx, EVENT)
     data = success(ctx, result, "listEventShowtimes", refs=[("SHOWTIME", [SHOW])], block=blocks.ShowtimeList)
     assert data["items"][0]["venue_name"] is None
+    assert detail.call_count == 1
     assert payload(ctx)["items"][0]["venue_name"] is None
+    assert payload(ctx)["items"][0]["sale_opens_at"] == SALE
+    assert not {"event_title", "venue_name", "image_url"} & payload(ctx).keys()
 
 
 @pytest.mark.parametrize("missing_field", ["id", "starts_at", "status", "sold_out"])
@@ -324,23 +340,23 @@ async def test_getAvailability_mapsZoneKindAndTier(ctx, respx_mock):
     respx_mock.get(f"{URL}/showtimes/{SHOW}/availability").respond(json=availability())
     result = await buyer_read.get_availability(ctx, SHOW)
     zone = {"zone_id": str(ZONE), "name": "A", "seating": "SEATED", "price": PRICE, "seats_left": 3}
-    assert success(ctx, result, "getAvailability", refs=[("ZONE", [ZONE])], block=blocks.ZoneAvailability) == {
+    assert success(ctx, result, "getAvailability", refs=[("ZONE", [ZONE])], block=blocks.SeatMap) == {
         "showtime_id": str(SHOW),
         "status": "ON_SALE",
         "sold_out": False,
         "zones": [zone | {"tier_name": "VIP"}],
     }
-    assert payload(ctx) == {"type": "ZoneAvailability", "showtime_id": str(SHOW), "zones": [zone]}
+    assert payload(ctx) == {"type": "SeatMap", "showtime_id": str(SHOW), "available_count": 3, "seats": []}
 
 
-async def test_getAvailability_keepsUnpricedZoneInData_andFreeZoneInBlock(ctx, respx_mock):
+async def test_getAvailability_countsFreeAndUnpricedZones_inOverview(ctx, respx_mock):
     raw = availability()
     raw["zones"][0]["tier"]["price"] = 0
     unpriced_id = uuid4()
     raw["zones"].append({"zone_id": str(unpriced_id), "name": "GA", "kind": "STANDING", "seats_left": 2})
     respx_mock.get(f"{URL}/showtimes/{SHOW}/availability").respond(json=raw)
     result = await buyer_read.get_availability(ctx, SHOW)
-    data = success(ctx, result, "getAvailability", refs=[("ZONE", [ZONE, unpriced_id])], block=blocks.ZoneAvailability)
+    data = success(ctx, result, "getAvailability", refs=[("ZONE", [ZONE, unpriced_id])], block=blocks.SeatMap)
     free = {"zone_id": str(ZONE), "name": "A", "seating": "SEATED", "price": 0, "seats_left": 3}
     assert data["zones"] == [
         free | {"tier_name": "VIP"},
@@ -353,7 +369,37 @@ async def test_getAvailability_keepsUnpricedZoneInData_andFreeZoneInBlock(ctx, r
             "seats_left": 2,
         },
     ]
-    assert payload(ctx)["zones"] == [free]
+    assert payload(ctx) == {"type": "SeatMap", "showtime_id": str(SHOW), "available_count": 5, "seats": []}
+
+
+@pytest.mark.parametrize("quantity", [None, 1, 20])
+async def test_getAvailability_focusesZone_withoutFilteringModelData(ctx, respx_mock, quantity):
+    raw = availability()
+    other = uuid4()
+    raw["zones"].append({"zone_id": str(other), "name": "GA", "kind": "STANDING", "seats_left": 25})
+    route = respx_mock.get(f"{URL}/showtimes/{SHOW}/availability").respond(json=raw)
+    result = await buyer_read.get_availability(ctx, SHOW, ZONE, quantity)
+    assert not route.calls.last.request.url.params
+    data = success(ctx, result, "getAvailability", refs=[("ZONE", [ZONE, other])], block=blocks.SeatMap)
+    assert data == projections.project("getAvailability", raw, role="BUYER", requested={"showtime_id": SHOW})[0]
+    expected = {"type": "SeatMap", "showtime_id": str(SHOW), "zone_id": str(ZONE), "available_count": 3, "seats": []}
+    if quantity is not None:
+        expected["quantity"] = quantity
+    assert payload(ctx) == expected
+
+
+async def test_getAvailability_rejectsKnownZoneFromAnotherShowtime(ctx, respx_mock):
+    respx_mock.get(f"{URL}/showtimes/{SHOW}/availability").respond(json=availability() | {"zones": []})
+    result = await buyer_read.get_availability(ctx, SHOW, ZONE)
+    failure(ctx, result, "getAvailability", "INVALID_REFERENCE")
+
+
+@pytest.mark.parametrize("quantity", [0, 21, True, "2"])
+def test_getAvailability_rejectsInvalidQuantity(quantity):
+    with pytest.raises(ValidationError):
+        Tool(buyer_read.get_availability).function_schema.validator.validate_python(
+            {"showtime_id": SHOW, "zone_id": ZONE, "quantity": quantity}
+        )
 
 
 async def test_getSeatmap_filtersZoneRowAndStatus_usesZonePrice(ctx, respx_mock):
@@ -532,6 +578,7 @@ async def test_listMyTickets_recordsOnlyTicketId_andWithholdsQr(ctx, respx_mock)
         (buyer_read.get_event, "getEvent", [ZONE], "EVENT"),
         (buyer_read.list_event_showtimes, "listEventShowtimes", [ZONE], "EVENT"),
         (buyer_read.get_availability, "getAvailability", [ZONE], "SHOWTIME"),
+        (buyer_read.get_availability, "getAvailability", [SHOW, EVENT], "ZONE"),
         (buyer_read.get_seatmap, "getSeatmap", [SHOW, EVENT], "ZONE"),
         (buyer_read.suggest_seats, "suggestSeats", [EVENT, ZONE, 2], "SHOWTIME"),
         (buyer_read.suggest_seats, "suggestSeats", [SHOW, EVENT, 2], "ZONE"),

@@ -31,6 +31,8 @@ ALIASES = {
         "st_metric",
         "zone_ga",
         "zone_vip",
+        "zone_vip_l",
+        "zone_vip_r",
         "s1",
         "s2",
         "tier_ga",
@@ -316,6 +318,32 @@ async def apply_variant(conn, variant, t0):
         if key == "no_pending":
             await conn.execute("UPDATE ticket_order SET status='CANCELLED' WHERE status='PENDING'")
             await conn.execute("UPDATE standing_inventory SET held=0 WHERE showtime_id=$1", ALIASES["st_01"])
+        elif key == "standing_vip":
+            for alias, name, capacity in (("zone_vip_l", "VIP-L", 8), ("zone_vip_r", "VIP-R", 14)):
+                zone = ALIASES[alias]
+                layout = ALIASES["layout"]
+                await conn.execute(
+                    "INSERT INTO zone(id,seat_map_id,code,name,kind,capacity) VALUES($1,$2,$3,$3,'STANDING',$4)",
+                    zone,
+                    layout,
+                    name,
+                    capacity,
+                )
+                await conn.execute(
+                    "INSERT INTO event_zone(event_id,zone_id,seat_map_id,ticket_type_id) VALUES($1,$2,$3,$4)",
+                    ALIASES["evt_01"],
+                    zone,
+                    layout,
+                    ALIASES["tier_vip"],
+                )
+                await conn.execute(
+                    "INSERT INTO standing_inventory(showtime_id,zone_id,seat_map_id,capacity,sold,held) "
+                    "VALUES($1,$2,$3,$4,0,0)",
+                    ALIASES["st_01"],
+                    zone,
+                    layout,
+                    capacity,
+                )
         elif key == "stock":
             await conn.execute(
                 "UPDATE standing_inventory SET capacity=sold+held+$1 WHERE showtime_id=$2", int(value), ALIASES["st_01"]

@@ -427,6 +427,7 @@ def project(
     role: str,
     requested: dict[str, Any] | None = None,
     row: str | None = None,
+    block_fields: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Dựng object mới, kiểm schema và ID đã hỏi (requested) rồi cắt list theo giới hạn byte.
 
@@ -472,6 +473,17 @@ def project(
         return bound_result(validate_object(raw, SPECS[operation], requested))
     if role == "BUYER" and (operation in _BUYER_MODELS or operation in ("getSeatmap", "getMe")):
         data, truncated = _project_buyer(operation, raw, requested, row)
+        if operation == "getAvailability" and block_fields is not None:
+            # Sơ đồ dùng tồn kho trước khi kết quả cho model bị cắt theo byte.
+            zones = data["zones"]
+            zone_id = block_fields.get("zone_id")
+            if zone_id is None:
+                block_fields["available_count"] = sum(zone["seats_left"] for zone in zones)
+            else:
+                zone = next((zone for zone in zones if zone["zone_id"] == str(zone_id)), None)
+                if zone is None:
+                    raise ToolError("INVALID_REFERENCE")
+                block_fields["available_count"] = zone["seats_left"]
         data, bounded = bound_result(data)
         return data, truncated or bounded
     raise ToolError("INVALID_TOOL_RESULT")
