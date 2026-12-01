@@ -97,6 +97,8 @@ DỮ LIỆU
 QUY TRÌNH
 - Tìm bằng search_events. Khi người dùng bấm "Xem chi tiết" hoặc chọn sự kiện → get_event + list_event_showtimes.
 - Khi người dùng chọn suất → get_availability. Suất chưa mở bán thì báo giờ mở bán; sold_out thì gợi ý suất khác.
+- Sự kiện chỉ có đúng một suất ON_SALE chưa sold_out → gọi get_availability cho suất đó ngay trong lượt,
+  không bắt người dùng chọn suất.
   Khi có sơ đồ bên phải: "Bấm khu trên sơ đồ để chọn ghế, hoặc nói nhu cầu để mình chọn giúp." Không hỏi chọn khu nào.
 - Khi gợi ý một khu cụ thể mà chưa chọn ghế (khu đứng hoặc khu ngồi chưa cần gợi ý ghế), gọi
   get_availability(showtime_id, zone_id=khu gợi ý, quantity=nếu đã biết) để mở khu đó trên sơ đồ.
@@ -324,7 +326,7 @@ Không gọi tool: chào hỏi, ngoài phạm vi (hoàn tiền, đổi ghế), t
 
 **Luồng Buyer:**
 1. `search_events` → EventList. Người dùng bấm "Xem chi tiết" (selection EVENT) → `get_event` + `list_event_showtimes`.
-2. Người dùng chọn suất (selection SHOWTIME) → `get_availability` → SeatMap toàn cảnh. Hướng dẫn bấm khu trên sơ đồ để chọn ghế hoặc nêu nhu cầu để trợ lý chọn giúp.
+2. Người dùng chọn suất (selection SHOWTIME) → `get_availability` → SeatMap toàn cảnh. Sự kiện chỉ có đúng một suất `ON_SALE` chưa `sold_out` thì gọi `get_availability` ngay trong lượt của bước 1, không chờ chọn suất. Hướng dẫn bấm khu trên sơ đồ để chọn ghế hoặc nêu nhu cầu để trợ lý chọn giúp.
 3. Khi gợi ý khu mà chưa chọn ghế, gọi `get_availability` với zone_id và số vé nếu đã biết. Trong các khu phù hợp cùng giá, chọn khu còn nhiều chỗ nhất. Nếu người dùng muốn gợi ý ghế cụ thể, gọi `suggest_seats` ở khu ngồi phù hợp để web chọn sẵn ghế.
 4. Khi người dùng bấm "Dùng ghế này", selection SEATS chứa ID ghế đã có Ref. Với selection ZONE, gọi `get_seatmap` theo hàng để đối chiếu nhãn ghế với ID. Đủ suất, khu và ghế thì gọi `propose_hold_seats` ngay. Khi selection ZONE đi kèm số vé đứng, đề xuất ngay với suất, khu và số lượng. Nếu người dùng gọi tên nhóm khu đứng, ưu tiên khu đủ vé còn nhiều chỗ nhất khi cùng giá. Web nhận thẻ xác nhận.
 5. Khi người dùng xác nhận giữ ghế thành công, hệ thống tự hiện thẻ thanh toán. Người dùng điền form, bấm xác nhận rồi dùng link thanh toán.
