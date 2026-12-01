@@ -90,6 +90,11 @@ def dsn(url):
     return url.replace("postgresql+asyncpg://", "postgresql://", 1)
 
 
+def ticket_code(order: str, index: int) -> str:
+    """Mã vé viết hoa như backend phát hành; backend tra bằng `code = upper(:code)` nên mã thường không bao giờ khớp."""
+    return f"{order}{index}".upper()
+
+
 async def connect(url):
     return await asyncpg.connect(dsn(url))
 
@@ -276,7 +281,7 @@ async def reset(backend_url, backend_db, agent_db, t0: datetime, variant="seed")
                             showtime,
                             ids["zone_ga"],
                             i + 1,
-                            order + str(i),
+                            ticket_code(order, i),
                         )
                         if actor == "B1" and 1 <= i <= 8:
                             await conn.execute(

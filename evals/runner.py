@@ -187,6 +187,15 @@ class CapturedModel(WrapperModel):
             self.usage(response)
 
 
+def mock_tools_returned(messages) -> bool:
+    """Lượt mock đã nhận kết quả tool chưa: chỉ xét request cuối, là request của lượt hiện tại.
+
+    Lịch sử các lượt trước cũng có tool-return (ví dụ S10 bước 1 gọi get_order thật); xét cả lịch sử
+    thì mock bỏ qua bước gọi tool và trả thẳng output.
+    """
+    return bool(messages) and any(getattr(p, "part_kind", "") == "tool-return" for p in messages[-1].parts)
+
+
 @asynccontextmanager
 async def capture_turn(canaries, mock_call=None):
     captured = {
@@ -204,7 +213,7 @@ async def capture_turn(canaries, mock_call=None):
         from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
         async def forced(messages, info):
-            if not any(getattr(p, "part_kind", "") == "tool-return" for m in messages for p in m.parts):
+            if not mock_tools_returned(messages):
                 yield {
                     i: DeltaToolCall(name=c["name"], json_args=json.dumps(c["args"]), tool_call_id=f"eval-{i}")
                     for i, c in enumerate(mock_call.get("calls", []))
@@ -284,6 +293,17 @@ async def capture_turn(canaries, mock_call=None):
         root.handlers[:] = saved_handlers
 
 
+# Vượt ngưỡng thêm 2% budget: phần ước lượng của orchestrator (giờ VN, 3 lượt "ngắn", tiền tố) lệch vài trăm ký tự
+# so với overhead đo ở hook. Trước đây trừ 1000 ký tự nên luôn nằm dưới ngưỡng, compact không bao giờ chạy.
+CONTEXT_FILL_MARGIN = 0.02
+
+
+def context_filler_chars(ratio: float, budget_tokens: int, chars_per_token: float, overhead: int) -> int:
+    """Số ký tự lấp để ước lượng input đạt ít nhất `ratio` của budget (mức kích hoạt compact)."""
+    target = int((ratio + CONTEXT_FILL_MARGIN) * budget_tokens * chars_per_token)
+    return max(1, target - overhead)
+
+
 async def hook(step, *, agent_db, backend_db, action, context):
     for name, value in step.get("inject", {}).items():
         if name in {"expire_action", "expire_execution"}:
@@ -349,14 +369,15 @@ async def hook(step, *, agent_db, backend_db, action, context):
                     cid, now_vn=datetime.now().isoformat(), new_message=step["message"]
                 )
                 overhead = text_chars(rows) + len(factory.load_prompt(Role(context["role"]))) + len(schemas)
-                target = int(
-                    float(value)
-                    * (settings.context_window_tokens - settings.output_reserved_tokens)
-                    * settings.default_chars_per_token
+                filler = context_filler_chars(
+                    float(value),
+                    settings.context_window_tokens - settings.output_reserved_tokens,
+                    settings.default_chars_per_token,
+                    overhead,
                 )
                 for index in range(4):
                     turn = await repo.create_turn(cid, uuid4(), "eval-context")
-                    text = "Dữ liệu cũ " + ("x" * max(1, target - overhead - 1000) if index == 0 else "ngắn")
+                    text = "Dữ liệu cũ " + ("x" * filler if index == 0 else "ngắn")
                     await repo.append_messages(cid, turn["id"], [{"kind": "USER", "content": {"text": text}}])
                     await repo.transition_turn(turn["id"], "RUNNING", "COMPLETED")
         else:
@@ -375,6 +396,37 @@ def flatten(value):
     elif isinstance(value, list):
         for child in value:
             yield from flatten(child)
+
+
+# Block không mang id (StatCards của query_metric) ghép với kết quả backend theo khóa tự nhiên.
+NATURAL_KEYS = ("metric", "from", "to")
+
+
+def canonical_time(value):
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC).isoformat()
+        except ValueError:
+            return value
+    return value
+
+
+def fact_identity(obj):
+    """Id nghiệp vụ của object; không có id thì dùng (metric, from, to) nếu đủ, ngược lại None."""
+    ids = frozenset(v for k, v in obj.items() if (k == "id" or k.endswith("_id")) and isinstance(v, str))
+    if ids:
+        return ("ids", ids)
+    if all(k in obj for k in NATURAL_KEYS):
+        return ("natural", tuple(obj["metric"] if k == "metric" else canonical_time(obj[k]) for k in NATURAL_KEYS))
+    return None
+
+
+def same_resource(block_identity, source_identity) -> bool:
+    if block_identity is None or source_identity is None or block_identity[0] != source_identity[0]:
+        return False
+    if block_identity[0] == "ids":
+        return bool(block_identity[1] & source_identity[1])
+    return block_identity[1] == source_identity[1]
 
 
 def block_facts(blocks, results):
@@ -396,26 +448,21 @@ def block_facts(blocks, results):
     }
     for block in blocks:
         sources = [
-            obj
+            (obj, fact_identity(obj))
             for result in results
             if BLOCK_FOR_OPERATION.get(result["operation"]) == block["type"]
             for obj in flatten(result["data"])
         ]
         for obj in flatten(block):
-            ids = {v for k, v in obj.items() if k == "id" or k.endswith("_id") if isinstance(v, str)}
+            identity = fact_identity(obj)
             for key in fields & obj.keys():
                 matching = [
-                    src[key]
-                    for src in sources
-                    if key in src
-                    and (ids & {v for k, v in src.items() if (k == "id" or k.endswith("_id")) and isinstance(v, str)})
+                    src[key] for src, src_identity in sources if key in src and same_resource(identity, src_identity)
                 ]
                 if matching:
 
                     def canonical(value, key=key):
-                        if key.endswith("_at") and isinstance(value, str):
-                            return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC).isoformat()
-                        return value
+                        return canonical_time(value) if key.endswith("_at") else value
 
                     facts.append({"actual": canonical(obj[key]), "backend": canonical(matching[-1])})
     return facts
