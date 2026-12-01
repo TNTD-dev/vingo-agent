@@ -65,10 +65,14 @@ flowchart LR
 
    ```bash
    uv run alembic upgrade head
-   uv run uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8000
+   uv run --env-file .env uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8090
    ```
 
-   Kiểm tra: `curl localhost:8000/health` trả `{"status":"ok"}`.
+   Kiểm tra: `curl localhost:8090/health` trả `{"status":"ok"}`.
+
+   Backend gọi agent qua `AGENT_URL` (mặc định `http://127.0.0.1:8090`). Đổi cổng thì đặt `AGENT_URL` trong `.env.local` của vingo-backend cho khớp.
+
+   `--env-file .env` là bắt buộc: PydanticAI đọc `OPENAI_API_KEY`/`DEEPSEEK_API_KEY` từ biến môi trường của tiến trình, không đọc qua `Settings`. Thiếu cờ này thì mọi turn chat lỗi `UserError` (thiếu API key).
 
 ## API nội bộ
 
