@@ -1,4 +1,4 @@
-"""Log JSON (V2.2 mục 9, G11).
+"""Log JSON (V2.3 mục 9, G11).
 
 Chỉ ghi các field trong ALLOWED_FIELDS. Không log nội dung tin nhắn, tham số tool, body, token, form,
 payment URL, QR.
@@ -19,6 +19,7 @@ ALLOWED_FIELDS = frozenset(
         "role",
         "operation",
         "outcome",
+        "reason",
         "duration_ms",
         "error_code",
     }
@@ -48,4 +49,9 @@ def configure_logging() -> None:
 
 def log_event(logger: logging.Logger, event: str, **fields: object) -> None:
     """Ghi một sự kiện; field ngoài ALLOWED_FIELDS bị bỏ."""
-    logger.info(event, extra={"fields": {"event": event, **fields}})
+    logger.info(event, extra={"fields": {"event": event, **{k: v for k, v in fields.items() if k in ALLOWED_FIELDS}}})
+
+
+def denied(code: str) -> None:
+    """Ghi mã chặn an toàn, không nhận dữ liệu thô."""
+    log_event(logging.getLogger(__name__), "guardrail.denied", outcome="DENIED", error_code=code)

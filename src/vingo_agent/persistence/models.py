@@ -1,4 +1,4 @@
-"""7 bảng schema `agent` (V2.2 mục 6.1). Migration 0001 là nguồn của DDL; file này phải khớp."""
+"""Mapping của schema `agent`. Các revision Alembic là nguồn của DDL; file này phải khớp."""
 
 from sqlalchemy import (
     BigInteger,
@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     PrimaryKeyConstraint,
     String,
@@ -66,6 +67,8 @@ turn = Table(
     Column("final_text_and_blocks", JSONB),
     Column("model_version", String(128)),
     Column("prompt_version", String(64)),
+    Column("last_input_tokens", Integer),
+    Column("last_input_chars", Integer),
     Column("created_at", TS, nullable=False, server_default=NOW),
     Column("finished_at", TS),
     UniqueConstraint("conversation_id", "command_id", name="uq_turn_command"),
@@ -116,7 +119,15 @@ resource_ref = Table(
     Column("resource_type", String(32), nullable=False),
     Column("resource_id", UUID(as_uuid=True), nullable=False),
     Column("first_seen_at", TS, nullable=False, server_default=NOW),
+    Column("code", String(32)),
     PrimaryKeyConstraint("conversation_id", "resource_type", "resource_id", name="pk_resource_ref"),
+    Index(
+        "ix_resource_ref_code",
+        "conversation_id",
+        "resource_type",
+        "code",
+        postgresql_where=text("code IS NOT NULL"),
+    ),
 )
 
 pending_action = Table(
@@ -150,6 +161,17 @@ pending_action = Table(
         unique=True,
         postgresql_where=text("state = 'PENDING'"),
     ),
+)
+
+chat_upload = Table(
+    "chat_upload",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, server_default=UUIDV7),
+    Column("owner_id", UUID(as_uuid=True), nullable=False),
+    Column("content", LargeBinary, nullable=False),
+    Column("expires_at", TS, nullable=False),
+    Index("ix_chat_upload_owner_id", "owner_id"),
+    Index("ix_chat_upload_expires_at", "expires_at"),
 )
 
 execution = Table(

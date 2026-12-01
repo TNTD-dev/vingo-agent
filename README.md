@@ -4,7 +4,7 @@ Trợ lý chat của Vingo: giúp người mua tìm sự kiện, giữ vé, than
 
 > **Trạng thái: khung.** App chạy được, auth và validate request đã có, các route nghiệp vụ trả `501`. Tool, guardrail và luồng thực thi còn là stub (`NotImplementedError`).
 
-Thiết kế đầy đủ: [docs/VINGO_AGENT_DESIGN_V2.2.md](docs/VINGO_AGENT_DESIGN_V2.2.md).
+Thiết kế đầy đủ: [docs/VINGO_AGENT_DESIGN_V2.3.md](docs/VINGO_AGENT_DESIGN_V2.3.md).
 
 ## Kiến trúc
 
@@ -18,9 +18,9 @@ flowchart LR
 ```
 
 - **Dịch vụ nội bộ.** Chỉ module `chat` của vingo-backend gọi vào. Web không gọi trực tiếp.
-- **Backend là nguồn sự thật.** Agent đọc và ghi nghiệp vụ qua REST `/api/v1` bằng session token của user, nên backend kiểm quyền mọi lần gọi.
+- **Backend là nguồn sự thật.** Agent đọc và ghi nghiệp vụ qua REST `/api/v1` bằng agent token gắn với phiên của người dùng, nên backend kiểm quyền mọi lần gọi.
 - **Model không ghi nghiệp vụ.** Tool ghi chỉ tạo *đề xuất*. User xác nhận bằng nút trên thẻ hoặc nhắn đồng ý thì code thực thi đúng payload đã lưu, không qua model.
-- **Lưu trữ riêng.** Hội thoại, đề xuất và lịch sử thực thi nằm ở schema Postgres `agent` (7 bảng), không đụng bảng nghiệp vụ.
+- **Lưu trữ riêng.** Hội thoại, đề xuất, lịch sử thực thi và file SVG tạm nằm ở schema Postgres `agent`.
 - **Model dự phòng.** GPT-6 Luna lỗi (timeout, 5xx, 429) trước khi trả chữ thì tự chuyển sang DeepSeek V4.1 Flash.
 
 ## Yêu cầu
@@ -43,11 +43,11 @@ flowchart LR
 
    | Biến | Ý nghĩa |
    |---|---|
-   | `AGENT_SERVICE_KEY` | Khoá backend dùng khi gọi agent (header `X-Agent-Service-Key`); phải giống cấu hình backend |
-   | `AGENT_TO_BACKEND_KEY` | Khoá agent gửi lên backend (header `X-Vingo-Agent-Key`), để backend ghi `via_agent` |
+   | `AGENT_TOKEN_SECRET` | Bí mật ngẫu nhiên tối thiểu 32 byte, dùng chung với backend để ký và kiểm agent token HS256 |
    | `OPENAI_API_KEY` | Key cho model chính `openai:gpt-6-luna` |
    | `DEEPSEEK_API_KEY` | Key cho model dự phòng `deepseek:deepseek-flash`; để trống thì chỉ dùng model chính |
    | `DATABASE_URL` | Mặc định trỏ Postgres local, role `vingo_agent` |
+   | `AGENT_ADMIN_WORKFLOWS_ENABLED` | Bật KAN-203 khi backend có endpoint visibility và web chạy Copilot V2.3 |
 
    Các biến còn lại (giới hạn turn, kill switch `AGENT_DISABLED_TOOLS`) có giá trị mặc định, xem `.env.example`.
 
@@ -65,20 +65,25 @@ flowchart LR
 
    ```bash
    uv run alembic upgrade head
-   uv run uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8000
+   uv run --env-file .env uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8090
    ```
 
-   Kiểm tra: `curl localhost:8000/health` trả `{"status":"ok"}`.
+   Kiểm tra: `curl localhost:8090/health` trả `{"status":"ok"}`.
+
+   Backend gọi agent qua `AGENT_URL` (mặc định `http://127.0.0.1:8090`). Đổi cổng thì đặt `AGENT_URL` trong `.env.local` của vingo-backend cho khớp.
+
+   `--env-file .env` là bắt buộc: PydanticAI đọc `OPENAI_API_KEY`/`DEEPSEEK_API_KEY` từ biến môi trường của tiến trình, không đọc qua `Settings`. Thiếu cờ này thì mọi turn chat lỗi `UserError` (thiếu API key).
 
 ## API nội bộ
 
-Mọi route dưới `/internal/v1` yêu cầu header `X-Agent-Service-Key`, `X-Vingo-User-Id`, `X-Vingo-Role` và `Authorization: Bearer <session token>`, đều do backend gắn.
+Mọi route dưới `/internal/v1` yêu cầu `Authorization: Bearer <agent token>`. Backend ký token cho mỗi request chat, hạn 5 phút. Agent chuyển tiếp nguyên token khi gọi API nghiệp vụ.
 
 | Route | Việc |
 |---|---|
 | `POST /conversations` | Tạo hội thoại |
 | `GET /conversations/{id}` | Lịch sử và đề xuất đang chờ |
 | `POST /conversations/{id}/messages` | Gửi tin, nhận SSE |
+| `POST /uploads` | Admin tải một SVG tối đa 10 MiB, nhận `upload_id` có hiệu lực một giờ |
 | `POST /actions/{id}/confirm` | Xác nhận bằng nút, nhận SSE |
 | `POST /actions/{id}/reject` | Từ chối đề xuất |
 | `GET /turns/{id}` | Lấy lại kết quả turn khi SSE đứt |
@@ -94,6 +99,8 @@ uv run pytest tests/integration          # cần Docker, kéo image postgres:18 
 uv run python scripts/sync_contract.py   # 30 operationId agent dùng khớp ../vingo-backend/contracts/vingo-openapi.yaml
 ```
 
+CI (`.github/workflows/ci.yml`) chạy đủ các bước trên cho mỗi PR, check tên `verify`; CodeQL quét Python và workflow. `main` và `develop` chỉ nhận thay đổi qua PR có các check này xanh.
+
 ## Cấu trúc
 
 Cây thư mục và trách nhiệm từng file: thiết kế mục 10.
@@ -102,15 +109,20 @@ Cây thư mục và trách nhiệm từng file: thiết kế mục 10.
 |---|---|
 | `src/vingo_agent/api/` | Route, auth từ backend, sự kiện SSE |
 | `src/vingo_agent/agents/` | Tool theo role, dựng agent (model chính + dự phòng), chạy turn |
-| `src/vingo_agent/tools/` | 32 tool (đọc, đề xuất, quyết định), lọc kết quả, dựng block |
+| `src/vingo_agent/tools/` | 52 tool (đọc, đề xuất, quyết định), lọc kết quả, dựng block |
 | `src/vingo_agent/actions/` | Đề xuất, xác nhận, thực thi, tra khi không rõ kết quả |
 | `src/vingo_agent/guardrails/` | Kiểm input, tool, kết quả, câu trả lời, giới hạn |
 | `src/vingo_agent/context/` | Dựng context, compact |
 | `src/vingo_agent/clients/` | Gọi backend |
 | `src/vingo_agent/persistence/` | Schema `agent` |
 | `migrations/` | Alembic |
-| `evals/` | Seed và 73 case đánh giá (thiết kế mục 8) |
+| `evals/` | Seed và 81 case đánh giá (thiết kế mục 8) |
 
 ## Đóng góp
 
 Quy tắc code, bất biến an toàn và checklist thêm tool: [CLAUDE.md](CLAUDE.md). Commit message viết tiếng Việt.
+
+Chạy Phoenix local: `docker compose -f compose.dev.yaml up -d`.
+Đặt `OTEL_EXPORTER_ENDPOINT=http://localhost:6006` trong `.env` rồi khởi động agent.
+Mở http://localhost:6006 để xem trace.
+Muốn xem cả tin nhắn và tham số tool khi debug prompt: đặt thêm `OTEL_INCLUDE_CONTENT=true` (chỉ có hiệu lực với endpoint localhost).

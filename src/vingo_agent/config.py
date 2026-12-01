@@ -1,4 +1,4 @@
-"""Cấu hình đọc từ biến môi trường (V2.2 mục 2, 5, 9). Secret chỉ đến từ env, không có default thật."""
+"""Cấu hình đọc từ biến môi trường (V2.3 mục 2, 5, 9). Secret chỉ đến từ env, không có default thật."""
 
 from functools import lru_cache
 from typing import Annotated
@@ -13,9 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://vingo_agent:vingo_agent@localhost:5432/vingo"
     backend_url: str = "http://localhost:8080/api/v1"
 
-    # Backend → agent: header X-Agent-Service-Key. Agent → backend: header X-Vingo-Agent-Key.
-    agent_service_key: str = ""
-    agent_to_backend_key: str = ""
+    agent_token_secret: str = ""
 
     # Chuỗi model PydanticAI, ví dụ "openai:<model>". Bắt buộc tool calling + streaming + tiếng Việt.
     # API key đọc theo biến môi trường chuẩn của từng provider (OPENAI_API_KEY, DEEPSEEK_API_KEY...).
@@ -27,12 +25,23 @@ class Settings(BaseSettings):
     max_model_calls: int = 20
     max_tool_calls: int = 40
     max_input_chars: int = 4000
+    default_chars_per_token: float = Field(default=2.5, gt=0, allow_inf_nan=False)
     compact_ratio: float = Field(default=0.8, gt=0, lt=1)
+    context_window_tokens: int = Field(default=128000, gt=0)
+    output_reserved_tokens: int = Field(default=8192, ge=0)
     lease_s: float = 150  # lease của turn > deadline để không bị turn khác chiếm giữa chừng
 
-    # Kill switch (V2.2 mục 9): tool trong danh sách không được đăng ký với model.
+    # Kill switch (V2.3 mục 9): tool trong danh sách không được đăng ký với model.
     agent_disabled_tools: Annotated[frozenset[str], NoDecode] = frozenset()
+    agent_admin_workflows_enabled: bool = False
     log_level: str = "INFO"
+    otel_exporter_endpoint: str = ""
+    otel_exporter_otlp_metrics_endpoint: str = ""
+    phoenix_api_key: str = ""
+    otel_project_name: str = "vingo-agent"
+    # Chỉ để debug prompt ở máy dev: ghi tin nhắn, tham số và kết quả tool vào trace.
+    # Chỉ có hiệu lực khi OTEL_EXPORTER_ENDPOINT trỏ về localhost; staging/prod luôn tắt.
+    otel_include_content: bool = False
 
     @field_validator("agent_disabled_tools", mode="before")
     @classmethod

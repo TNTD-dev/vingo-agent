@@ -1,4 +1,4 @@
-"""Sự kiện SSE (V2.2 mục 3.3). Mỗi turn có đúng một sự kiện cuối: turn.completed hoặc turn.failed."""
+"""Sự kiện SSE (V2.3 mục 3.3). Mỗi turn có đúng một sự kiện cuối: turn.completed hoặc turn.failed."""
 
 import json
 from enum import StrEnum
@@ -12,6 +12,7 @@ class EventType(StrEnum):
     TURN_STARTED = "turn.started"
     PROGRESS = "progress"
     TEXT_DELTA = "text.delta"
+    TEXT_RESET = "text.reset"
     BLOCK = "block"
     NOTICE = "notice"
     TURN_COMPLETED = "turn.completed"

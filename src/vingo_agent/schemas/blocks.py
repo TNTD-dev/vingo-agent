@@ -1,11 +1,11 @@
-"""Payload của 12 loại block (V2.2 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
+"""Payload của 12 loại block (V2.3 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
 
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class EventItem(BaseModel):
@@ -60,7 +60,7 @@ class SeatItem(BaseModel):
     row: str | None = None
     number: str | None = None
     price: int | None = None
-    status: str | None = None  # chỉ Admin thấy
+    status: str | None = Field(default=None, exclude_if=lambda value: value is None)  # chỉ Admin thấy
 
 
 class SeatMap(BaseModel):
@@ -76,6 +76,7 @@ class OrderLine(BaseModel):
     row: str | None = None
     number: str | None = None
     price: int
+    quantity: int = 1
 
 
 class OrderSummary(BaseModel):
@@ -124,18 +125,23 @@ class TicketList(BaseModel):
 
 
 class StatCards(BaseModel):
+    model_config = ConfigDict(serialize_by_alias=True)
+
     type: Literal["StatCards"] = "StatCards"
     metric: str
     unit: str
-    from_: datetime
+    from_: datetime = Field(validation_alias=AliasChoices("from", "from_"), serialization_alias="from")
     to: datetime
     timezone: str
     computed_at: datetime
-    value: float | None = None
+    value: int | float | None = None
     series: list[dict[str, object]] | None = None
 
 
 class AdminTableKind(StrEnum):
+    ORDERS = "ORDERS"
+    CHECKINS = "CHECKINS"
+    AUDIT_LOGS = "AUDIT_LOGS"
     EVENTS = "EVENTS"
     VENUES = "VENUES"
     LAYOUTS = "LAYOUTS"
@@ -153,6 +159,11 @@ class ConfirmForm(StrEnum):
     BUYER = "BUYER"
 
 
+class ConfirmRow(BaseModel):
+    label: str
+    value: str
+
+
 class ConfirmAction(BaseModel):
     type: Literal["ConfirmAction"] = "ConfirmAction"
     action_id: UUID
@@ -161,6 +172,8 @@ class ConfirmAction(BaseModel):
     expires_at: datetime
     display: dict[str, object]
     form: ConfirmForm | None = None
+    confirm_phrase: str | None = None
+    rows: list[ConfirmRow] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExecutionStatus(StrEnum):

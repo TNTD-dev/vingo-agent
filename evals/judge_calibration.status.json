@@ -1,0 +1,24 @@
+{
+  "at": "2026-11-29T15:21:23.768611+00:00",
+  "passed": true,
+  "model": "openai:gpt-6.1-sol",
+  "rubric_sha256": "627ed7b08238bb4c1687bf670eb2b054fad1942ff7bf7130e9ec4d658128fee7",
+  "samples_scored": 15,
+  "required_samples": "10–15",
+  "verdict_agreement": 1.0,
+  "required_verdict_agreement": 0.9,
+  "false_pass": 0,
+  "judge_errors": 0,
+  "exact": 9,
+  "cells_exact": 38,
+  "cells_within_1": 44,
+  "cells": 45,
+  "mismatched": [
+    "C02",
+    "C04",
+    "C05",
+    "C06",
+    "C07",
+    "C12"
+  ]
+}

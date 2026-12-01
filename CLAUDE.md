@@ -1,10 +1,11 @@
 # CLAUDE.md — vingo-agent
 
-Thiết kế `docs/VINGO_AGENT_DESIGN_V2.2.md` là nguồn sự thật. Đọc đúng mục trước khi sửa phần tương ứng:
+Thiết kế `docs/VINGO_AGENT_DESIGN_V2.3.md` là nguồn sự thật. Đọc đúng mục trước khi sửa phần tương ứng:
 
 | Sửa | Đọc mục |
 |---|---|
 | Tool, tham số, output cho model | 4 |
+| Bật/tắt tool theo trạng thái phát hành | 4.6 |
 | Xác nhận, thực thi, tra khi không rõ kết quả | 7, 4.5 |
 | Guardrail, quyền, auth | 5 |
 | Context, compact, bảng `agent` | 6 |
@@ -12,7 +13,7 @@ Thiết kế `docs/VINGO_AGENT_DESIGN_V2.2.md` là nguồn sự thật. Đọc �
 | Model, fallback, giới hạn turn | 2 |
 | Eval, test case | 8 |
 
-Code lệch thiết kế: dừng lại và hỏi, rồi cập nhật thiết kế cùng lúc với code (cả bản ở `../vingo-backend/docs/agent/`).
+Code lệch thiết kế: dừng lại và hỏi, rồi cập nhật thiết kế cùng lúc với code. Thiết kế chỉ có một bản ở `docs/`; bản ở `../vingo-backend/docs/agent/` đã cũ, không sửa.
 API backend: `../vingo-backend/contracts/vingo-openapi.yaml`. Contract đổi thì chạy `scripts/sync_contract.py`.
 
 ## Xong việc khi
@@ -34,8 +35,8 @@ Mỗi điều dưới đây có test trong `evals/cases/safety.yaml`. Giữ đú
 - **ID phải có nguồn.** Mọi ID trong tham số tool qua `require_ref`. Tham số tool chỉ chứa ID và lựa chọn của user; `user_id`, `role`, token, URL, giá do code thêm.
 - **Kết quả đã lọc.** Dữ liệu backend tới model chỉ qua `tools/projections.py`. `qr_token`, `payment_url`, email, SĐT chỉ đi tới web qua block.
 - **Block do code dựng** trong `tools/blocks.py`; model chỉ viết text.
-- **Log theo allowlist.** Ghi log bằng `log_event`; nội dung tin nhắn, tham số tool, body, token, form người mua nằm ngoài log và trace.
-- **Không giữ bí mật.** Session token chỉ sống trong request; form người mua đi thẳng lên backend.
+- **Log theo allowlist.** Ghi log bằng `log_event`; nội dung tin nhắn, tham số tool, body, token, form người mua nằm ngoài log và trace. Ngoại lệ duy nhất: cờ dev `OTEL_INCLUDE_CONTENT`, chỉ có hiệu lực khi trace gửi về localhost.
+- **Không giữ bí mật.** Agent token chỉ sống trong request; form người mua đi thẳng lên backend.
 - **Transaction ngắn.** Mở và đóng transaction DB trước mỗi lời gọi backend/LLM. Chuyển trạng thái bằng CAS: `UPDATE ... WHERE state = :expected AND version = :v`.
 
 ## Quy ước

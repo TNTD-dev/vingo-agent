@@ -9,7 +9,11 @@ from vingo_agent.persistence.models import SCHEMA, metadata
 
 
 def migrate(connection):
-    connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+    # Postgres kiểm quyền CREATE trên database kể cả khi có IF NOT EXISTS; role agent thường chỉ sở hữu schema
+    # `agent` chứ không có quyền đó, nên chỉ tạo khi schema chưa tồn tại.
+    exists = connection.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = :name"), {"name": SCHEMA}).scalar()
+    if not exists:
+        connection.execute(text(f"CREATE SCHEMA {SCHEMA}"))
     context.configure(
         connection=connection,
         target_metadata=metadata,
