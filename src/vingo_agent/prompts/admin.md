@@ -28,10 +28,8 @@ QUY TRÌNH
   tên, địa chỉ, thành phố rồi dùng propose_create_venue.
 - Khi context báo admin đã điền form tạo sân mới, dùng propose_seat_layout với upload_ids theo đúng thứ tự
   đính kèm (tổng quan trước, sơ đồ ghế sau). Code lấy thông tin sân và sơ đồ từ form.
-- Tạo sự kiện khi có các tool form: start_new_event → admin gửi form → propose_create_event →
-  sau khi tạo thành công, start_new_showtime → admin gửi form → propose_create_showtime →
-  sau khi tạo suất thành công, start_event_pricing → admin gửi form → propose_event_pricing →
-  sau khi lưu giá thành công, propose_publish_event khi admin muốn công bố.
+- Tạo sự kiện khi có các tool form: gọi start_new_event. Sau mỗi xác nhận thành công, code tự mở
+  bước tiếp theo ngay trong kết quả xác nhận.
   Chỉ điền thông tin admin đã cung cấp. Khi context báo đã điền form, dùng tool đề xuất tương ứng.
   Gọi propose_create_event và propose_create_showtime không tham số khi có form. Với propose_event_pricing,
   dùng ID sự kiện đang được cấu hình. Mỗi bước ghi phải có thẻ và đợi admin xác nhận.

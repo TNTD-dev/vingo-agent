@@ -311,6 +311,28 @@ async def propose_resend_my_ticket(ctx: RunContext[TurnDeps], ticket_id: UUID) -
 
 
 # ---- Admin
+async def create_admin_card(*, conversation_id, actor_id, turn_id, operation, payload, display, expires_at):
+    action_id, version = await pending.create(
+        conversation_id=conversation_id,
+        turn_id=turn_id,
+        actor_id=actor_id,
+        role=Role.ADMIN,
+        operation=operation,
+        payload=payload,
+        display=display,
+        expires_at=expires_at,
+    )
+    return ConfirmAction(
+        action_id=action_id,
+        version=version,
+        operation=operation,
+        expires_at=expires_at,
+        display=display,
+        rows=catalog_change_rows(display) if "changes" in display else display.get("rows"),
+        confirm_phrase=display.get("confirm_phrase"),
+    )
+
+
 def _admin_proposal(operation: Operation):
     def decorate(tool):
         @wraps(tool)
@@ -330,11 +352,10 @@ def _admin_proposal(operation: Operation):
                 expires_at = now + (
                     timedelta(minutes=30) if operation == Operation.SEAT_LAYOUT else pending.DEFAULT_TTL
                 )
-                action_id, version = await pending.create(
+                card = await create_admin_card(
                     conversation_id=deps.conversation_id,
                     turn_id=deps.turn_id,
                     actor_id=deps.principal.user_id,
-                    role=deps.principal.role,
                     operation=operation,
                     payload=payload,
                     display=display,
@@ -342,20 +363,10 @@ def _admin_proposal(operation: Operation):
                 )
             except ToolError as error:
                 return fail(backend_operation, error)
-            deps.blocks.append(
-                ConfirmAction(
-                    action_id=action_id,
-                    version=version,
-                    operation=operation,
-                    expires_at=expires_at,
-                    display=display,
-                    rows=catalog_change_rows(display) if "changes" in display else display.get("rows"),
-                    confirm_phrase=display.get("confirm_phrase"),
-                )
-            )
+            deps.blocks.append(card)
             return ok(
                 backend_operation,
-                {"status": "PROPOSED", "action_id": str(action_id), "expires_at": expires_at.isoformat()},
+                {"status": "PROPOSED", "action_id": str(card.action_id), "expires_at": expires_at.isoformat()},
                 observed_at=now,
             )
 
@@ -479,12 +490,16 @@ async def propose_publish_event(ctx: RunContext[TurnDeps], event_id: UUID) -> di
     if any(item.state == "FAIL" for item in check.checks):
         ctx.deps.blocks.append(check)
         raise ToolError("EVENT_INCOMPLETE")
+    return {"event_id": str(event_id)}, None, publish_display(check)
+
+
+def publish_display(check):
     display = check.model_dump(mode="json", exclude={"type"})
     display["note"] = (
         "Sau khi công bố, người mua thấy sự kiện ngay. Loại sự kiện, sơ đồ và bật/tắt bán theo khu sẽ khoá; "
         "giá vẫn sửa được."
     )
-    return {"event_id": str(event_id)}, None, display
+    return display
 
 
 async def _seat_payload(deps: TurnDeps, showtime_id: UUID, seat_ids: SeatIdList) -> tuple[dict, dict]:

@@ -51,14 +51,13 @@ async def _layout_labels(backend, layout, venue=None):
     }
 
 
-async def _event_layout(deps, event_id):
-    await require_ref(deps, "EVENT", event_id)
-    event = await read_event(deps.backend, str(event_id))
+async def _event_layout(backend, event_id):
+    event = await read_event(backend, str(event_id))
     if event.get("status") == "CANCELLED":
         raise ToolError("EVENT_LOCKED")
     if not event.get("seat_layout_id"):
         raise ToolError("VALIDATION_ERROR")
-    return event, await read_layout(deps.backend, uuid_text(event["seat_layout_id"]))
+    return event, await read_layout(backend, uuid_text(event["seat_layout_id"]))
 
 
 @_form_tool
@@ -105,9 +104,29 @@ async def start_new_showtime(
 ) -> blocks.ShowtimeDraftForm:
     """Mở form khi admin muốn tạo suất. Điền giờ admin đã nói, không tự bịa. → getAdminEvent"""
     deps = ctx.deps
-    event, layout = await _event_layout(deps, event_id)
+    await require_ref(deps, "EVENT", event_id)
+    return await build_showtime_form(
+        deps.backend,
+        event_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        sale_opens_at=sale_opens_at,
+        sale_closes_at=sale_closes_at,
+    )
+
+
+async def build_showtime_form(
+    backend,
+    event_id: UUID,
+    *,
+    starts_at: AwareDatetime | None = None,
+    ends_at: AwareDatetime | None = None,
+    sale_opens_at: AwareDatetime | None = None,
+    sale_closes_at: AwareDatetime | None = None,
+) -> blocks.ShowtimeDraftForm:
+    event, layout = await _event_layout(backend, event_id)
     detail = admin_event_detail(event)
-    labels = await _layout_labels(deps.backend, layout, event.get("venue"))
+    labels = await _layout_labels(backend, layout, event.get("venue"))
     starts_at, ends_at, sale_opens_at, sale_closes_at = (
         value.astimezone(UTC) if value is not None else None
         for value in (starts_at, ends_at, sale_opens_at, sale_closes_at)
@@ -149,9 +168,27 @@ async def start_event_pricing(
     """Mở form cấu hình giá khi admin muốn đặt hạng vé hoặc giá theo khu. Chỉ điền gợi ý admin đã nói.
     → getAdminEvent"""
     deps = ctx.deps
-    event, layout = await _event_layout(deps, event_id)
+    await require_ref(deps, "EVENT", event_id)
+    return await build_pricing_form(
+        deps.backend,
+        event_id,
+        tiers=tiers,
+        assignments=assignments,
+        disabled_zone_codes=disabled_zone_codes,
+    )
+
+
+async def build_pricing_form(
+    backend,
+    event_id: UUID,
+    *,
+    tiers: list[PricingTier] | None = None,
+    assignments: list[ZoneTierSuggestion] | None = None,
+    disabled_zone_codes: list[str] | None = None,
+) -> blocks.EventPricingForm:
+    event, layout = await _event_layout(backend, event_id)
     detail = admin_event_detail(event)
-    labels = await _layout_labels(deps.backend, layout, event.get("venue"))
+    labels = await _layout_labels(backend, layout, event.get("venue"))
     current = price_tiers(event)
     by_id = {tier["id"]: tier["name"] for tier in current}
     by_name = {tier["name"]: tier for tier in current}
@@ -211,7 +248,8 @@ async def propose_event_pricing(ctx: RunContext[TurnDeps], event_id: UUID) -> di
     draft = deps.pricing_draft
     if draft is None or draft.event_id != event_id:
         raise ToolError("FORM_REQUIRED")
-    event, layout = await _event_layout(deps, event_id)
+    await require_ref(deps, "EVENT", event_id)
+    event, layout = await _event_layout(deps.backend, event_id)
     path = {"event_id": str(event_id)}
     before = pricing_snapshot(event)
     zones = layout_zone_map(layout)

@@ -195,10 +195,8 @@ QUY TRÌNH
   tên, địa chỉ, thành phố rồi dùng propose_create_venue.
 - Khi context báo admin đã điền form tạo sân mới, dùng propose_seat_layout với upload_ids theo đúng thứ tự
   đính kèm (tổng quan trước, sơ đồ ghế sau). Code lấy thông tin sân và sơ đồ từ form.
-- Tạo sự kiện khi có các tool form: start_new_event → admin gửi form → propose_create_event →
-  sau khi tạo thành công, start_new_showtime → admin gửi form → propose_create_showtime →
-  sau khi tạo suất thành công, start_event_pricing → admin gửi form → propose_event_pricing →
-  sau khi lưu giá thành công, propose_publish_event khi admin muốn công bố.
+- Tạo sự kiện khi có các tool form: gọi start_new_event. Sau mỗi xác nhận thành công, code tự mở
+  bước tiếp theo ngay trong kết quả xác nhận.
   Chỉ điền thông tin admin đã cung cấp. Khi context báo đã điền form, dùng tool đề xuất tương ứng.
   Gọi propose_create_event và propose_create_showtime không tham số khi có form. Với propose_event_pricing,
   dùng ID sự kiện đang được cấu hình. Mỗi bước ghi phải có thẻ và đợi admin xác nhận.
@@ -701,6 +699,7 @@ Thẻ huỷ có `"confirm_phrase":"<tên sự kiện hoặc giờ suất>"`: web
 5. Ghi MESSAGE `SYSTEM_EVENT` `{operation, status, code?, ids, completed_steps?}`; thêm Ref cho ID mới (ví dụ `order_id`); phát block `ActionResult` + block kết quả.
 6. **Hold thành công:** code tự tạo đề xuất `CREATE_PAYMENT` cho đơn vừa tạo, phát `OrderSummary` + `ConfirmAction` có form. Nếu `total_amount` khác snapshot (ghế đôi hoặc giá vừa đổi) → thêm `notice WARN` nêu tổng mới; user có thể hủy đơn.
 7. **Payment thành công:** phát `PaymentLink` (URL chỉ tới web, không vào model). Trạng thái PAID chỉ do IPN/querydr của backend; chat biết khi user hỏi lại (`get_payment`/`get_order`).
+8. **Copilot sự kiện** (`AGENT_ADMIN_WORKFLOWS_ENABLED`): tạo bản nháp mở form suất diễn. Thêm suất mở form giá nếu khu bật bán còn thiếu giá. Khi giá đã đủ hoặc vừa lưu cấu hình giá, code kiểm tra điều kiện công bố: còn điều kiện thiếu thì phát `PublishCheck`, đủ điều kiện thì tạo `ConfirmAction` để admin xác nhận công bố. Sự kiện đã công bố không có đề xuất công bố lại. Các bước này xuất hiện ngay trong kết quả xác nhận; lỗi khi dựng bước tiếp theo vẫn giữ kết quả thao tác đã thành công.
 
 **Tra khi không rõ kết quả:**
 

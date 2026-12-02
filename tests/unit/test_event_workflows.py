@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,12 +11,13 @@ from pydantic import ValidationError
 from vingo_agent.actions import execution
 from vingo_agent.actions import proposals as pending
 from vingo_agent.actions.confirm import result_blocks
+from vingo_agent.actions.registry import get_spec
 from vingo_agent.agents.registry import tools_for
 from vingo_agent.api.auth import Principal
 from vingo_agent.config import get_settings
 from vingo_agent.guardrails.tool import guarded_tool
 from vingo_agent.schemas.chat import Role, SendMessageRequest
-from vingo_agent.tools import base, proposals
+from vingo_agent.tools import base, event_workflows, proposals
 
 TIMES = {
     "sale_opens_at": "2030-12-07T02:00:00Z",
@@ -403,3 +405,139 @@ async def test_startForm_returnsFormSubmitted_whenMatchingDraftPresent(setup_eve
     }
     assert not e.ctx.deps.blocks
     e.backend.read.assert_not_awaited()
+
+
+async def run_event_hook(e, operation):
+    return await get_spec(operation).after_success(
+        backend=e.backend,
+        conversation_id=e.ctx.deps.conversation_id,
+        result={"event_id": e.event_id} if operation == pending.Operation.CREATE_EVENT else {},
+        **(
+            {}
+            if operation == pending.Operation.CREATE_EVENT
+            else {
+                "context": (
+                    {
+                        "operation": operation,
+                        "actor_id": e.ctx.deps.principal.user_id,
+                        "payload": {"path": {"event_id": e.event_id}},
+                    },
+                    [],
+                )
+            }
+        ),
+    )
+
+
+async def test_afterCreateEvent_opensBlankShowtimeForm_withStepNotice(setup_event):
+    e = setup_event
+    (block,), notices = await run_event_hook(e, pending.Operation.CREATE_EVENT)
+    assert block.type == "ShowtimeDraftForm"
+    assert block.event_id == UUID(e.event_id)
+    assert block.prefill.model_dump() == {}
+    assert notices == [{"level": "INFO", "text": "Bước 2/4: thêm suất diễn"}]
+    e.known.assert_not_awaited()
+    e.create.assert_not_awaited()
+    e.backend.write.assert_not_awaited()
+
+
+@pytest.mark.parametrize("operation", [pending.Operation.CREATE_SHOWTIME, pending.Operation.UPDATE_EVENT_PRICING])
+@pytest.mark.parametrize("state", ["missing_prices", "missing_showtime", "ready", "published"])
+async def test_afterShowtimeOrPricing_opensNextStep_withoutWritingToBackend(setup_event, operation, state):
+    e = setup_event
+    if state != "missing_prices":
+        e.event["zone_prices"] = [
+            {"zone_id": zone["id"], "price_tier_id": e.event["price_tiers"][0]["id"]} for zone in e.zones
+        ]
+    if state in {"ready", "published"}:
+        start = datetime.now(UTC) + timedelta(days=1)
+        e.event["showtimes"] = [
+            {
+                "id": str(uuid4()),
+                "seat_layout_id": e.layout["id"],
+                "starts_at": start.isoformat(),
+                "sale_closes_at": (start - timedelta(hours=2)).isoformat(),
+                "status": "DRAFT",
+            }
+        ]
+    if state == "published":
+        e.event["status"] = "PUBLISHED"
+
+    result = await run_event_hook(e, operation)
+    if state == "published":
+        assert result is None
+    else:
+        (block,), notices = result
+        assert not notices
+        if state == "ready":
+            assert block.type == "ConfirmAction" and block.operation == pending.Operation.PUBLISH_EVENT
+            manual = await proposals.propose_publish_event(e.ctx, UUID(e.event_id))
+            assert manual["ok"]
+            assert block.display == e.ctx.deps.blocks[-1].display
+            auto, explicit = (call.kwargs for call in e.create.await_args_list)
+            assert auto == explicit | {"turn_id": None, "expires_at": auto["expires_at"]}
+            assert auto["role"] == Role.ADMIN
+            assert auto["payload"] == {"path": {"event_id": e.event_id}, "body": None}
+        else:
+            expected = (
+                "EventPricingForm"
+                if state == "missing_prices" and operation == pending.Operation.CREATE_SHOWTIME
+                else "PublishCheck"
+            )
+            assert block.type == expected and block.event_id == UUID(e.event_id)
+    if state != "ready":
+        e.create.assert_not_awaited()
+    e.backend.write.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [pending.Operation.CREATE_EVENT, pending.Operation.CREATE_SHOWTIME, pending.Operation.UPDATE_EVENT_PRICING],
+)
+async def test_eventSuccessHooks_areSkipped_whenWorkflowsDisabled(setup_event, monkeypatch, operation):
+    e = setup_event
+    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "false")
+    get_settings.cache_clear()
+    assert await run_event_hook(e, operation) is None
+    e.backend.read.assert_not_awaited()
+    e.create.assert_not_awaited()
+
+
+async def test_saveCreateEvent_keepsSuccess_whenBuildingNextFormFails(setup_event, monkeypatch):
+    e = setup_event
+    build = AsyncMock(side_effect=base.ToolError("BACKEND_UNAVAILABLE"))
+    monkeypatch.setattr(event_workflows, "build_showtime_form", build)
+    action_id, result_turn = uuid4(), uuid4()
+    conn = AsyncMock()
+    conn.scalar.side_effect = [action_id, 0, result_turn]
+
+    @asynccontextmanager
+    async def transaction():
+        yield conn
+
+    monkeypatch.setattr(execution, "transaction", transaction)
+    row = {"operation": pending.Operation.CREATE_EVENT, "conversation_id": e.ctx.deps.conversation_id}
+    outcome = ("SUCCEEDED", None, {"event_id": e.event_id})
+    assert await execution.save(action_id, row, outcome, expected="RUNNING", backend=e.backend) == outcome
+    build.assert_awaited_once_with(e.backend, UUID(e.event_id))
+    saved = conn.execute.await_args.args[0].compile().params
+    assert saved["state"] == "COMPLETED"
+    (block,) = saved["final_text_and_blocks"]["blocks"]
+    assert (block["type"], block["status"], block["message"]) == (
+        "ActionResult",
+        "SUCCEEDED",
+        "Đã tạo sự kiện (bản nháp).",
+    )
+
+
+@pytest.mark.parametrize(
+    "operation,message",
+    [
+        (pending.Operation.CREATE_SHOWTIME, "Đã thêm suất diễn."),
+        (pending.Operation.UPDATE_EVENT_PRICING, "Đã lưu hạng vé và giá."),
+        (pending.Operation.PUBLISH_EVENT, "Đã công bố sự kiện."),
+    ],
+)
+def test_eventActionResult_hasStepMessage(operation, message):
+    assert result_blocks(uuid4(), operation, ("SUCCEEDED", None, {}))[0].message == message
+    assert get_spec(pending.Operation.PUBLISH_EVENT).after_success is None

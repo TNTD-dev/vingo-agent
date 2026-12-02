@@ -4,6 +4,7 @@ from itertools import batched
 
 import httpx
 
+from vingo_agent.actions.event_progress import after_showtime_or_pricing
 from vingo_agent.actions.proposals import BACKEND_OPERATION, Operation
 from vingo_agent.actions.registry import OperationSpec, register
 from vingo_agent.actions.specs.admin_workflows import read_event
@@ -91,5 +92,7 @@ register(
         role="ADMIN",
         check_before=check_before,
         execute_steps=execute_pricing,
+        after_success=after_showtime_or_pricing,
+        messages={"SUCCEEDED": "Đã lưu hạng vé và giá."},
     ),
 )
