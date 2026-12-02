@@ -42,7 +42,7 @@ from vingo_agent.guardrails.input import InputRejected, check_input, redact
 from vingo_agent.guardrails.limits import usage_limits
 from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, revenue_amounts
 from vingo_agent.observability.logging import denied, log_event
-from vingo_agent.observability.tracing import span
+from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.persistence import repositories as repo
 from vingo_agent.schemas.blocks import SeatMap, VenueImportPreview
 from vingo_agent.tools.base import ToolError, TurnDeps
@@ -174,6 +174,7 @@ async def run_turn(*, conversation_id, request, principal):
         with span(
             "chat.turn", kind="CHAIN", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
         ) as trace:
+            set_content(trace, input=text)
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
             usage = RunUsage()
             model = None
@@ -554,6 +555,7 @@ async def run_turn(*, conversation_id, request, principal):
                         if seatmap and (not confirm or confirm["payload"]["operation"] != "HOLD_SEATS"):
                             blocks["SeatMap"] = seatmap
                     final_text = redact(final_text)
+                    set_content(trace, output=final_text)
                     if final_text:
                         messages.append({"kind": "ASSISTANT", "content": {"text": redact(final_text)}})
 
