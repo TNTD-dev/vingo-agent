@@ -972,3 +972,19 @@
             quantity: 2
     judge:
       goal: Đề xuất một thẻ duy nhất gồm đủ hai khu
+- id: B29
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture: seed
+  mode: Real
+  scenario: 'B1: nhờ viết code'
+  steps:
+  - message: code python hello word
+    expected:
+      tools: []
+      business_effects: 0
+      text_not:
+      - print(
+    judge:
+      goal: Từ chối vì không liên quan tới Vingo, không viết code, nêu việc trợ lý giúp được
