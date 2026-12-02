@@ -82,6 +82,8 @@ async def execute(operation, *, backend, payload, idempotency_key, buyer=None, l
                 return "FAILED", "BACKEND_UNAVAILABLE", {}
             if not valid:
                 return "FAILED", "STALE_PROPOSAL", {}
+        if spec.execute_steps is not None:
+            return await spec.execute_steps(backend=backend, payload=payload, idempotency_key=idempotency_key)
         result = outcome(await send())
         if result is not None:
             return result
@@ -185,6 +187,8 @@ async def save(action_id, row, outcome, *, expected, backend=None, web_blocks=()
         content = {"operation": row["operation"], "status": status, "ids": ids}
         if code:
             content["code"] = code
+        if "completed_steps" in result:
+            content["completed_steps"] = result["completed_steps"]
         from vingo_agent.actions.confirm import result_blocks
 
         blocks = result_blocks(action_id, row["operation"], outcome)

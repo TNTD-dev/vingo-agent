@@ -60,6 +60,8 @@ def result_blocks(action_id, operation, outcome):
             operation=operation,
             status=status,
             code=code,
+            completed_steps=result.get("completed_steps"),
+            event_id=result.get("event_id") if status == "SUCCEEDED" else None,
             message={
                 "SUCCEEDED": "Thao tác thành công.",
                 "FAILED": "Thao tác không thành công.",

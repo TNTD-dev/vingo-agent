@@ -451,3 +451,115 @@ async def test_backendHttp_recordsRouteTemplate_notUrl(traces, respx_mock, monke
         assert attrs["http.method"] == "GET"
         assert str(showtime_id) not in repr(attrs)
         assert SECRET not in repr(attrs)
+
+
+POSTER_URL = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT8OeEs9Zj2JvkVXoJeiVxhW6MyTyT3nsuNkw31kM52sg&s=10"
+WEB_EVENT = {
+    "category": "FOOTBALL",
+    "title": "Việt Nam vs Thái Lan",
+    "home_team": "Việt Nam",
+    "away_team": "Thái Lan",
+    "league": "Giao Hữu",
+    "round": "Vòng Giao Hữu",
+    "seat_layout_id": "01a23078-48f7-7588-98cb-25bc4efd08c8",
+    "max_tickets_per_order": 6,
+    "poster_mobile_url": POSTER_URL,
+    "poster_desktop_url": POSTER_URL,
+}
+
+
+@pytest.mark.parametrize(
+    "kind,draft,context",
+    [
+        ("event", WEB_EVENT, "Admin đã gửi form tạo sự kiện. Gọi propose_create_event không tham số."),
+        (
+            "event",
+            WEB_EVENT | {"description": None, "league": None, "round": None},
+            "Admin đã gửi form tạo sự kiện. Gọi propose_create_event không tham số.",
+        ),
+        (
+            "showtime",
+            {
+                "event_id": str(uuid4()),
+                "sale_opens_at": "2030-12-07T02:00:00Z",
+                "sale_closes_at": "2030-12-12T10:00:00Z",
+                "starts_at": "2030-12-12T12:00:00Z",
+                "ends_at": "2030-12-12T14:00:00Z",
+            },
+            "Admin đã gửi form tạo suất. Gọi propose_create_showtime không tham số.",
+        ),
+        (
+            "pricing",
+            {"event_id": str(uuid4()), "tiers": [], "zones": []},
+            "Admin đã gửi form cấu hình giá sự kiện. Gọi propose_event_pricing với event_id.",
+        ),
+        (
+            "venue",
+            {
+                "name": "Sân mới",
+                "address": "123 Đường A",
+                "city": "Pleiku",
+                "layout_name": "Sơ đồ",
+                "layout_type": "FOOTBALL",
+            },
+            "Admin đã điền form tạo sân mới.",
+        ),
+        (None, None, None),
+    ],
+)
+async def test_sendMessage_passesDraftToTurn_withContextAndTrace(traces, turn_env, monkeypatch, kind, draft, context):
+    from vingo_agent.api import routes
+    from vingo_agent.api.app import create_app
+
+    principal, cid, _, mocks = turn_env
+    mocks["get_conversation"].return_value["role"] = "ADMIN"
+    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
+    route_call = AsyncMock(wraps=o.run_turn)
+    monkeypatch.setattr(routes, "run_turn", route_call)
+
+    received = []
+
+    async def inspect_draft(ctx: RunContext[TurnDeps]):
+        if kind:
+            received.append(getattr(ctx.deps, f"{kind}_draft"))
+        return "ok"
+
+    prompts = []
+
+    async def respond(messages, info):
+        if any(p.part_kind == "tool-return" for m in messages for p in m.parts):
+            yield "Mình đã nhận tin nhắn."
+        else:
+            prompts.extend(p.content for m in messages for p in m.parts if p.part_kind == "user-prompt")
+            yield {0: DeltaToolCall(name="inspect_draft", json_args="{}", tool_call_id="call1")}
+
+    model = FunctionModel(stream_function=respond)
+    monkeypatch.setattr(o, "build_model", lambda *a: model)
+    monkeypatch.setattr(
+        o, "build_agent", lambda role, model, **kw: Agent(model, deps_type=TurnDeps, tools=[inspect_draft])
+    )
+    body = {"command_id": str(uuid4()), "text": "Tạo sự kiện Việt Nam vs Thái Lan"}
+    if kind:
+        body[f"{kind}_draft"] = draft
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://agent") as client:
+        response = await client.post(
+            f"/internal/v1/conversations/{cid}/messages", json=body, headers=agent_headers(principal.user_id, "ADMIN")
+        )
+
+    assert response.status_code == 200
+    assert "event: turn.completed" in response.text
+    parsed = route_call.await_args.kwargs["request"]
+    assert isinstance(parsed, SendMessageRequest)
+    if kind:
+        parsed_draft = getattr(parsed, f"{kind}_draft")
+        assert parsed_draft is not None
+        assert received == [parsed_draft]
+        dumped = parsed_draft.model_dump(mode="json")
+        assert {key: dumped[key] for key in draft} == draft
+        assert context in prompts
+    else:
+        assert not any(isinstance(prompt, str) and "Admin đã" in prompt for prompt in prompts)
+    root = next(span for span in traces.get_finished_spans() if span.name == "chat.turn")
+    assert root.attributes.get("chat.form_draft") == kind
+    if kind == "event":
+        assert POSTER_URL not in repr(dict(root.attributes))

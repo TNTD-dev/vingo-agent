@@ -16,6 +16,29 @@ from pydantic_ai.messages import (
 from vingo_agent.persistence.repositories import load_context
 
 
+def open_form_context(blocks: list[dict]) -> str | None:
+    if not blocks:
+        return None
+    form = blocks[-1]
+    match form.get("type"):
+        case "EventForm":
+            title = form["prefill"].get("title")
+            description = f"tạo sự kiện {title}" if title else "tạo sự kiện"
+        case "ShowtimeDraftForm":
+            description = f"thêm suất cho sự kiện {form['event_title']} (event_id {form['event_id']})"
+        case "EventPricingForm":
+            title = form.get("event_title")
+            description = f"cấu hình giá cho sự kiện{f' {title}' if title else ''} (event_id {form['event_id']})"
+            tiers = ", ".join(
+                f"{tier['name']} {format(tier['price'], ',').replace(',', '.')}" for tier in form["tiers"]
+            )
+            if tiers:
+                description += f", hạng: {tiers}"
+        case _:
+            return None
+    return "Form đang mở: " + " ".join(description.split())
+
+
 def data_message(kind: str, content: str) -> str:
     """Gắn nhãn dữ liệu không tin cậy; escape để nội dung không giả mạo thẻ bao."""
     return (
@@ -104,18 +127,23 @@ def dynamic_context(now_vn: str, pending_action: dict | None, unseen_results: li
 
 
 async def build_context(
-    conversation_id, *, now_vn, pending_action=None, unseen_results=(), new_message, tool_results=(), trace=None
+    conversation_id,
+    *,
+    now_vn,
+    pending_action=None,
+    unseen_results=(),
+    new_message,
+    open_form=None,
+    tool_results=(),
+    trace=None,
 ):
     """Schema tool do agent đăng ký; trả message theo đúng thứ tự mục 6."""
+    dynamic = dynamic_context(now_vn, pending_action, list(unseen_results))
+    if open_form:
+        dynamic += "\n" + open_form
     return [
         *await build_history(conversation_id, trace=trace),
-        ModelRequest(
-            parts=[
-                UserPromptPart(
-                    data_message("context_dong", dynamic_context(now_vn, pending_action, list(unseen_results)))
-                )
-            ]
-        ),
+        ModelRequest(parts=[UserPromptPart(data_message("context_dong", dynamic))]),
         ModelRequest(parts=[UserPromptPart(new_message)]),
         *tool_results,
     ]

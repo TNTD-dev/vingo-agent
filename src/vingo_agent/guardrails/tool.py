@@ -21,10 +21,19 @@ GUARDRAIL_CODES = frozenset(
         "INVALID_TOOL_RESULT",
         "ACTION_NOT_PENDING",
         "FORM_REQUIRED",
+        "FORM_SUBMITTED",
         "CONFIRM_PHRASE_REQUIRED",
         "PROPOSAL_ALREADY_CREATED",
     }
 )
+
+
+FORM_START_TO_PROPOSAL = {
+    "start_new_venue": ("venue_draft", "propose_seat_layout"),
+    "start_new_event": ("event_draft", "propose_create_event"),
+    "start_new_showtime": ("showtime_draft", "propose_create_showtime"),
+    "start_event_pricing": ("pricing_draft", "propose_event_pricing"),
+}
 
 
 def before_tool_call(deps: TurnDeps, tool_name: str) -> None:
@@ -33,6 +42,10 @@ def before_tool_call(deps: TurnDeps, tool_name: str) -> None:
     if deps.tool_calls > get_settings().max_tool_calls:
         denied("LIMIT_EXCEEDED")
         raise UsageLimitExceeded("LIMIT_EXCEEDED")
+    if form := FORM_START_TO_PROPOSAL.get(tool_name):
+        draft_field, proposal = form
+        if getattr(deps, draft_field) is not None:
+            raise ToolError("FORM_SUBMITTED", message=f"Admin đã gửi form, gọi {proposal}")
     if tool_name.startswith("propose_") and deps.proposals_created:
         # Không dùng LIMIT_EXCEEDED: mã đó nghĩa là turn bị dừng (mục 5.6), còn ở đây turn vẫn chạy tiếp.
         raise ToolError("PROPOSAL_ALREADY_CREATED")

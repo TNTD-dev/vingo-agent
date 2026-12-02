@@ -1,4 +1,4 @@
-"""Payload của 14 loại block (V2.3 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
+"""Payload các loại block (V2.3 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
 
 from datetime import datetime
 from enum import StrEnum
@@ -227,6 +227,108 @@ class VenueImportPreview(BaseModel):
     summary: VenueImportSummary
 
 
+EventStatus = Literal["DRAFT", "PUBLISHED", "CANCELLED"]
+
+
+class ShowtimeFormLayout(BaseModel):
+    layout_id: UUID
+    venue_name: str
+    layout_name: str
+    layout_type: LayoutType
+
+
+class PricingFormLayout(ShowtimeFormLayout):
+    venue_id: UUID
+
+
+class EventFormLayout(PricingFormLayout):
+    zone_count: int
+
+
+class EventFormPrefill(BaseModel):
+    category: LayoutType | None = Field(default=None, exclude_if=lambda value: value is None)
+    title: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    home_team: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    away_team: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    league: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    round: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    max_tickets_per_order: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    seat_layout_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class EventForm(BaseModel):
+    type: Literal["EventForm"] = "EventForm"
+    prefill: EventFormPrefill
+    layout: EventFormLayout | None
+
+
+class ShowtimeFormPrefill(BaseModel):
+    starts_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    ends_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    sale_opens_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    sale_closes_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ExistingShowtime(BaseModel):
+    showtime_id: UUID
+    starts_at: datetime
+    status: Literal["DRAFT", "SCHEDULED", "ON_SALE", "SALES_CLOSED", "FINISHED", "CANCELLED"]
+
+
+class ShowtimeDraftForm(BaseModel):
+    type: Literal["ShowtimeDraftForm"] = "ShowtimeDraftForm"
+    event_id: UUID
+    event_title: str
+    event_status: EventStatus
+    layout: ShowtimeFormLayout
+    prefill: ShowtimeFormPrefill
+    showtimes: list[ExistingShowtime]
+
+
+class EventPricingTier(BaseModel):
+    price_tier_id: UUID | None
+    name: str
+    price: int
+    color: str
+    suggested: bool
+    rule_summary: str | None = None
+
+
+class EventPricingZone(BaseModel):
+    zone_id: UUID
+    code: str
+    label: str
+    kind: Literal["SEATED", "STANDING"]
+    capacity: int | None
+    tier_name: str | None
+    sales_enabled: bool
+    suggested: bool
+
+
+class EventPricingForm(BaseModel):
+    type: Literal["EventPricingForm"] = "EventPricingForm"
+    event_id: UUID
+    event_title: str | None = None
+    event_status: EventStatus
+    layout: PricingFormLayout
+    tiers: list[EventPricingTier]
+    zones: list[EventPricingZone]
+
+
+class PublishCondition(BaseModel):
+    key: Literal["SHOWTIMES", "ZONES_ENABLED", "PRICES", "POSTER"]
+    state: Literal["PASS", "WARN", "FAIL"]
+    label: str
+    detail: str
+
+
+class PublishCheck(BaseModel):
+    type: Literal["PublishCheck"] = "PublishCheck"
+    event_id: UUID
+    title: str
+    checks: list[PublishCondition]
+
+
 class ConfirmForm(StrEnum):
     BUYER = "BUYER"
 
@@ -263,6 +365,9 @@ class ActionResult(BaseModel):
     status: ExecutionStatus
     code: str | None = None
     message: str
+    completed_steps: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Sự kiện vừa tạo/công bố để web mở đúng panel; không có thì bỏ trường.
+    event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 Block = (
@@ -278,6 +383,10 @@ Block = (
     | AdminTable
     | VenueForm
     | VenueImportPreview
+    | EventForm
+    | ShowtimeDraftForm
+    | EventPricingForm
+    | PublishCheck
     | ConfirmAction
     | ActionResult
 )

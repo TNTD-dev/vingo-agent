@@ -25,6 +25,7 @@ ALLOWED_ATTRIBUTES = frozenset(
         "outcome",
         "error_code",
         "session.id",
+        "chat.form_draft",
         "openinference.span.kind",
         "tool_calls",
         "model_calls",

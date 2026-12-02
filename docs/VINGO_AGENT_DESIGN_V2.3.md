@@ -199,10 +199,27 @@ QUY TRÌNH
   tên, địa chỉ, thành phố rồi dùng propose_create_venue.
 - Khi context báo admin đã điền form tạo sân mới, dùng propose_seat_layout với upload_ids theo đúng thứ tự
   đính kèm (tổng quan trước, sơ đồ ghế sau). Code lấy thông tin sân và sơ đồ từ form.
-- Tạo sự kiện: cần tên và loại (FOOTBALL/CONCERT).
-- Tạo suất: cần sự kiện, layout đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
+- Tạo sự kiện khi có các tool form: gọi start_new_event. Sau mỗi xác nhận thành công, code tự mở
+  bước tiếp theo ngay trong kết quả xác nhận.
+  Chỉ điền thông tin admin đã cung cấp. Khi context báo đã điền form, dùng tool đề xuất tương ứng.
+  Gọi propose_create_event và propose_create_showtime không tham số khi có form. Với propose_event_pricing,
+  dùng ID sự kiện đang được cấu hình. Mỗi bước ghi phải có thẻ và đợi admin xác nhận.
+  Khi admin yêu cầu thêm suất hoặc cấu hình giá cho sự kiện hiện có, mở ngay form của bước đó.
+- Khi cấu hình giá, dùng `assignments` cho mã khu cụ thể và `zone_rules` cho khán đài, tầng, khu gần sân,
+  mã chứa chữ hoặc loại khu. Khi admin nói "còn lại" hoặc "các khu khác", luôn đặt `default_tier`.
+  Dùng quy tắc để code chọn khu từ dữ liệu sơ đồ, không hỏi lại khi có khán đài, tầng hoặc bounds.
+  Dùng dòng "Form đang mở" trong context để hiểu các yêu cầu ngắn như "gán giúp" hoặc "sửa giá".
+  Nếu form giá đang mở và admin nhắn chỉnh, gọi lại start_event_pricing cho cùng event_id ngay.
+  Chỉ gửi tier cần cập nhật; code giữ hạng gợi ý cũ theo tên và giữ gán khu nếu không gửi gán mới.
+  Khi đã có hạng và admin nói "gán giúp" hoặc "tự gán", tự chọn quy tắc và mở lại form, không hỏi lại.
+  Gán hạng đắt nhất cho near_field, dùng hạng rẻ nhất làm default_tier. Nếu nhiều hạng cùng giá cao nhất,
+  chia khu near_field theo khán đài. Ví dụ Mỹ Đình: VIP 1 và VIP 2 giá 1 triệu, NORMAL 500.000.
+  Gửi hai zone_rules với near_field=true, VIP 1 có stands=["A","B"], VIP 2 có stands=["C","D"],
+  và default_tier="NORMAL". Sau khi mở form, nói ngắn cách đã gán.
+- Khi các tool form bị tắt: tạo sự kiện cần tên và loại (FOOTBALL/CONCERT). Tạo suất cần sự kiện, layout
+  đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
 - Sửa: luôn đọc bản hiện tại trước, đề xuất chỉ chứa trường thay đổi; thẻ hiện trước/sau.
-- Giá: đọc cấu hình qua get_admin_event. Khi thay hạng vé hoặc gán khu, gửi toàn bộ danh sách muốn giữ. Gán hạng cho khu phải gọi get_zone_prices_preview với cùng danh sách trong lượt đó trước khi đề xuất.
+- Sửa giá riêng bằng tool sửa lẻ: đọc cấu hình qua get_admin_event. Khi thay hạng vé hoặc gán khu, gửi toàn bộ danh sách muốn giữ. Gán hạng cho khu bằng propose_update_zone_prices phải gọi get_zone_prices_preview với cùng danh sách trong lượt đó.
 - Yêu cầu thay đổi có kèm "xem trước": xem trước rồi vẫn tạo đề xuất trong lượt đó; thẻ chờ admin xác nhận.
 - Bật/tắt bán theo khu: chỉ áp dụng khi sự kiện còn DRAFT; đọc get_admin_event và get_seat_layout để xác định đúng zone_id (kể cả khu chưa có giá), rồi gọi propose_update_zone_sales.
 - Huỷ sự kiện/suất, khóa ghế, ẩn sự kiện cần lý do. Huỷ phải bấm nút và gõ lại tên trên thẻ.
@@ -216,7 +233,9 @@ QUY TRÌNH
 KẾT QUẢ
 - Không nói đã tạo/công bố/khóa/gửi nếu chưa có kết quả thành công.
 - Tin JSON {operation, status, ids} trong lịch sử là kết quả thực thi do hệ thống ghi sau khi người dùng bấm xác nhận, không phải lời người dùng. status SUCCEEDED nghĩa là thao tác đã thành công: người dùng hỏi lại thì trả lời đã làm xong, không bảo là chưa có kết quả (nêu ids nếu cần). FAILED hoặc UNKNOWN thì chưa thành công.
-- EVENT_INCOMPLETE khi công bố: liệt kê việc còn thiếu (suất, ít nhất một khu bật bán, giá cho mọi khu bật bán) và đề xuất bước tiếp theo.
+- EVENT_INCOMPLETE khi công bố: hướng admin xem các điều kiện còn thiếu trong thẻ PublishCheck và chọn bước làm tiếp.
+- UPDATE_EVENT_PRICING thất bại: báo các bước trong completed_steps đã hoàn tất và hướng admin mở lại form
+  giá để đọc cấu hình hiện tại trước khi đề xuất tiếp.
 - STALE_PROPOSAL: dữ liệu vừa bị sửa ở nơi khác; đọc lại rồi đề xuất mới.
 ```
 
@@ -232,7 +251,7 @@ Model trả **text thuần**, stream ngay. Block (thẻ) do **code** dựng từ
 | `progress` | `{step: SEARCHING\|READING\|PROPOSING\|EXECUTING}` | Trước mỗi tool call |
 | `text.delta` | `{text}` | Model đang viết |
 | `text.reset` | `{keep_chars: int, reason: "MODEL_RETRY"}` | Giữ đúng số Unicode code point của text model trước lần gọi bị đứt, rồi chuyển sang model kế tiếp |
-| `block` | `{type, payload}` | Sau tool call thành công có block tương ứng. VenueImportPreview cũng phát khi preview không hợp lệ. SeatMap của Buyer phát cuối lượt |
+| `block` | `{type, payload}` | Sau tool call thành công có block tương ứng. VenueImportPreview cũng phát khi preview không hợp lệ. PublishCheck phát khi công bố thiếu điều kiện. SeatMap của Buyer phát cuối lượt |
 | `notice` | `{level: INFO\|WARN, text}` | Đính chính hoặc cảnh báo |
 | `turn.completed` | `{status: COMPLETED\|AWAITING_CONFIRMATION}` | Kết thúc bình thường |
 | `turn.failed` | `{code}` | Lỗi, quá giới hạn, `CONTEXT_LIMIT` |
@@ -258,14 +277,18 @@ Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.fa
 | AdminTable | `kind: EVENTS\|VENUES\|LAYOUTS\|TICKETS\|ORDERS\|CHECKINS\|AUDIT_LOGS, columns, rows` |
 | VenueForm | `prefill:{name?,city?,layout_name?,layout_type?}, upload_ids`. Chỉ điền các trường đã biết. |
 | VenueImportPreview | `session_id,revision,valid,venue:{venue_id,name,address,city},layout_name,layout_type,files:[{role,name,status,issues}],zones:[{code,label,kind,capacity,seat_count,svg_id}],gates_count,issues,summary:{zones,seats}`. Mỗi lỗi có `reason,message,layer_id?`. Web lấy SVG riêng theo session_id và revision. |
-| ConfirmAction | Mục 7. Với SEAT_LAYOUT, giữ `rows` và thêm `session_id,revision,venue_name,sellable_zones,sellable_seats,total_zones` vào `display`. Khu có sức chứa dương được tính vào `sellable_zones`, tổng sức chứa các khu này là `sellable_seats`. Với HOLD_SEATS, `display` có `showtime_id`, `zone_id` (chuỗi UUID) và `seat_ids` (danh sách chuỗi UUID, chỉ khu ngồi) để web đồng bộ sơ đồ. Các trường này được bỏ khỏi `pending_action.display` trong context của model. |
-| ActionResult | `action_id,operation,status: SUCCEEDED\|FAILED\|UNKNOWN,code?,message` |
+| EventForm | `prefill:{category?,title?,home_team?,away_team?,league?,round?,max_tickets_per_order?,seat_layout_id?}, layout:{layout_id,venue_id,venue_name,layout_name,layout_type,zone_count}\|null` |
+| ShowtimeDraftForm | `event_id,event_title,event_status,layout:{layout_id,venue_name,layout_name,layout_type},prefill:{starts_at?,ends_at?,sale_opens_at?,sale_closes_at?},showtimes:[{showtime_id,starts_at,status}]` |
+| EventPricingForm | `event_id,event_status,layout:{layout_id,venue_id,venue_name,layout_name,layout_type},tiers:[{price_tier_id,name,price,color,suggested}],zones:[{zone_id,code,label,kind,capacity,tier_name,sales_enabled,suggested}]`. ID hạng, hạng gán và sức chứa có thể là null. |
+| PublishCheck | `event_id,title,checks:[{key,state,label,detail}]`. Các key: SHOWTIMES, ZONES_ENABLED, PRICES, POSTER. State: PASS, WARN, FAIL. |
+| ConfirmAction | Mục 7. Với PUBLISH_EVENT, display có `checks` và `note`. Với UPDATE_EVENT_PRICING, display có `event_id,title,steps,changes`, cấu hình sau khi áp đề xuất trong `pricing:{event_id,layout_id,tiers:[{name,price,color}],zones:[{zone_id,code,tier_name,sales_enabled}]}` và `summary:{enabled_zones,total_zones,tiers:[{name,price,color,zone_count,seat_count}],estimated_skus?}`. Tóm tắt chỉ đếm khu bật bán, dùng số ghế thực tế của khu ngồi và sức chứa của khu đứng. `rows` giữ các dòng hạng vé và gộp thay đổi theo khu thành một dòng. Với SEAT_LAYOUT, giữ `rows` và thêm `session_id,revision,venue_name,sellable_zones,sellable_seats,total_zones` vào `display`. Khu có sức chứa dương được tính vào `sellable_zones`, tổng sức chứa các khu này là `sellable_seats`. Với HOLD_SEATS, `display` có `showtime_id`, `zone_id` (chuỗi UUID) và `seat_ids` (danh sách chuỗi UUID, chỉ khu ngồi) để web đồng bộ sơ đồ. Các trường này được bỏ khỏi `pending_action.display` trong context của model. |
+| ActionResult | `action_id,operation,status: SUCCEEDED\|FAILED\|UNKNOWN,code?,message,completed_steps?` |
 
 EventList dùng poster_url và mã thể loại từ EventSummary. Backend chưa cung cấp sale_opens_at cho EventSummary. URL ảnh chỉ đi qua block web. Buyer không sinh ZoneAvailability.
 
 ## 4. Tools
 
-17 tool Buyer + 39 tool Admin (`get_seatmap`, `confirm_pending_action`, `reject_pending_action` dùng chung; 53 tên). Không có tool execute, SQL hay HTTP tùy ý. Tool nào bật mặc định xem mục 4.6.
+17 tool Buyer + 43 tool Admin (`get_seatmap`, `confirm_pending_action`, `reject_pending_action` dùng chung; 57 tên). Không có tool execute, SQL hay HTTP tùy ý. Tool nào bật mặc định xem mục 4.6.
 
 ### 4.1 Quy ước chung
 
@@ -276,11 +299,11 @@ EventList dùng poster_url và mã thể loại từ EventSummary. Backend chưa
 | Tiền | Số nguyên VND. |
 | Phân trang | `limit` mặc định 10, tối đa 20; `cursor` từ kết quả trước. |
 | Validation | Cấm field lạ, null ở field bắt buộc, bool thay int; danh sách ID không trùng. |
-| Envelope | `{"ok":true,"data":{...},"meta":{"operation","observed_at","truncated"}}` hoặc `{"ok":false,"error":{"code","retryable"}}` |
+| Envelope | `{"ok":true,"data":{...},"meta":{"operation","observed_at","truncated"}}` hoặc `{"ok":false,"error":{"code","retryable","message?"}}` |
 
 Schema tool không có `user_id`, `role`, token, URL, giá hay Idempotency-Key; code tự thêm khi gọi backend.
 
-**Mã lỗi tool:** dùng nguyên mã lỗi backend (`SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `SHOWTIME_NOT_ON_SALE`, `ORDER_STATE_INVALID`, `HOLD_EXPIRED`, `MAX_TICKETS_EXCEEDED`, `PROFILE_REQUIRED`, `EVENT_INCOMPLETE`, `EVENT_LOCKED`, `SHOWTIME_LOCKED`, `TICKET_USED`, `TICKET_NOT_VALID`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `VALIDATION_ERROR`). Agent thêm: `INVALID_ARGUMENT`, `INVALID_REFERENCE`, `INVALID_TOOL_RESULT`, `BACKEND_UNAVAILABLE` (5xx/timeout khi đọc), `EXECUTION_UNKNOWN`, `LIMIT_EXCEEDED`, `CONTEXT_LIMIT`, `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING`, `FORM_REQUIRED`, `STALE_PROPOSAL`, `CONFIRM_PHRASE_REQUIRED`, `PROPOSAL_ALREADY_CREATED` (đề xuất thứ hai trong cùng turn). Tool đọc gặp 429/5xx: thử lại tối đa 2 lần, tôn trọng `Retry-After`.
+**Mã lỗi tool:** dùng nguyên mã lỗi backend (`SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `SHOWTIME_NOT_ON_SALE`, `ORDER_STATE_INVALID`, `HOLD_EXPIRED`, `MAX_TICKETS_EXCEEDED`, `PROFILE_REQUIRED`, `EVENT_INCOMPLETE`, `EVENT_LOCKED`, `SHOWTIME_LOCKED`, `TICKET_USED`, `TICKET_NOT_VALID`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `VALIDATION_ERROR`). Agent thêm: `INVALID_ARGUMENT`, `INVALID_REFERENCE`, `INVALID_TOOL_RESULT`, `BACKEND_UNAVAILABLE` (5xx/timeout khi đọc), `EXECUTION_UNKNOWN`, `LIMIT_EXCEEDED`, `CONTEXT_LIMIT`, `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING`, `FORM_REQUIRED`, `FORM_SUBMITTED`, `STALE_PROPOSAL`, `CONFIRM_PHRASE_REQUIRED`, `PROPOSAL_ALREADY_CREATED` (đề xuất thứ hai trong cùng turn). Tool đọc gặp 429/5xx: thử lại tối đa 2 lần, tôn trọng `Retry-After`.
 
 ### 4.2 Buyer — đọc (11)
 
@@ -345,7 +368,7 @@ Không gọi tool: chào hỏi, ngoài phạm vi (hoàn tiền, đổi ghế), t
 
 QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR", web tự gọi `getTicketQr`.
 
-### 4.3 Admin — đọc (19)
+### 4.3 Admin — đọc (22)
 
 | Tool | Gọi | Input | Output cho model | Block |
 |---|---|---|---|---|
@@ -353,11 +376,14 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 | `query_metric` | `queryMetric` | `metric: tickets_sold\|revenue\|fill_rate\|checkins, from, to, event_id?, showtime_id?` | `metric,unit,from,to,computed_at,value` | StatCards |
 | `list_venues` | `listVenues` | `q?, cursor?, limit?` | `items:[{venue_id,name,city,address,city_name?,layout_count?,published_layout_count?,draft_layout_count?}]` | AdminTable VENUES. Cột theo thứ tự `venue_id,name,city_name,layout_count,published_layout_count,draft_layout_count`, dùng `city` nếu `city_name` rỗng. |
 | `start_new_venue` | Local | `name?, city?, layout_name?, layout_type?, upload_ids?` | `prefill, upload_ids` | VenueForm |
+| `start_new_event` | `getSeatLayout` + `getAdminVenue` khi có layout | `category?, title?, home_team?, away_team?, league?, round?, max_tickets_per_order?, seat_layout_id?` | FORM_OPENED | EventForm |
+| `start_new_showtime` | `getAdminEvent` + `getSeatLayout` | `event_id, starts_at?, ends_at?, sale_opens_at?, sale_closes_at?` | FORM_OPENED | ShowtimeDraftForm |
+| `start_event_pricing` | `getAdminEvent` + `getSeatLayout` | `event_id, tiers?:[{name,price,color?}], assignments?:[{zone_code,tier_name}], disabled_zone_codes?, zone_rules?:[{tier_name,stands?,levels?,code_contains?,near_field?,kind?}], default_tier?` | FORM_OPENED | EventPricingForm |
 | `get_admin_venue` | `getAdminVenue` | `venue_id` | `venue_id,name,city,address` | — |
 | `list_seat_layouts` | `listSeatLayouts` | `venue_id, cursor?, limit?` | `items:[{layout_id,venue_id,name,layout_type,version}]` | AdminTable |
 | `get_seat_layout` | `getSeatLayout` | `layout_id` | `layout_id,venue_id,name,layout_type,version,zones:[{zone_id,name,code,kind,capacity}]` | — |
 | `list_admin_events` | `listAdminEvents` | `q?, status?, cursor?, limit?` | `items:[{event_id,title,category,status,visible}]` | AdminTable |
-| `get_admin_event` | `getAdminEvent` | `event_id` | `event_id,title,category,status,visible,layout_id,disabled_zone_ids,showtimes:[{showtime_id,starts_at,status,layout_id}],price_tiers:[{price_tier_id,name,price,color}],zone_prices:[{zone_id,price_tier_id,display_name}]` | — |
+| `get_admin_event` | `getAdminEvent` | `event_id` | `event_id,title,category,status,visible,layout_id,disabled_zone_ids,showtimes:[{showtime_id,starts_at,sale_closes_at?,cancelled_at?,status,layout_id}],price_tiers:[{price_tier_id,name,price,color}],zone_prices:[{zone_id,price_tier_id,display_name}]` | — |
 | `admin_list_tickets` | `adminListTickets` | `showtime_id?, order_id?, code?, status?, cursor?, limit?` (ít nhất một bộ lọc) | `items:[TicketView]` (không email, SĐT, QR) | AdminTable |
 | `get_seatmap` | `getSeatmap` | `showtime_id, zone_id, row?` | Suất thuộc sự kiện công khai. `kind, available_count, seats:[{seat_id,row,number,status,price}]`, tối đa 60 ghế ở mọi trạng thái; `price` là giá của ghế backend trả (null khi ghế không bán được); backend không gửi thì dùng giá hạng của khu | SeatMap |
 | `get_seat_layout_zone` | `getSeatLayoutZone` | `layout_id, zone_id` | `layout_id,zone_id,name,code,kind,capacity,rows:[{row_label,seats:[{seat_id,number}]}]`; khu đứng có `rows=null` | — |
@@ -371,11 +397,24 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 
 `query_metric` chỉ dùng `group_by=none` vì backend nhóm theo ngày bằng UTC; muốn chuỗi theo ngày/tháng giờ Việt Nam thì dùng `get_admin_dashboard`. Khoảng tối đa 366 ngày.
 
+Form sự kiện chỉ điền thông tin đã biết. Với `starts_at`, form suất gợi ý đóng bán trước 2 giờ và kết thúc sau 2 giờ (FOOTBALL) hoặc 3 giờ (CONCERT) nếu chưa có các mốc đó. Form giá gộp hạng và gán khu đã lưu với gợi ý của admin, đánh dấu `suggested` cho giá trị gợi ý. Event CANCELLED bị khoá khi mở form suất hoặc giá.
+
+Khi mở lại form giá, dùng các gợi ý từ form gần nhất trong cùng hội thoại và cùng sự kiện.
+Hạng mới ghi đè theo tên. Nếu không gửi cách gán mới, giữ gán gợi ý cho các khu còn thuộc sơ đồ.
+Form giá có `event_title` để dựng context cho model.
+
+Form giá áp dụng mã khu cụ thể trước, rồi đến quy tắc đầu tiên khớp tất cả điều kiện.
+Hạng mặc định điền các khu bật bán chưa có hạng sau khi tính cả cấu hình đã lưu và gợi ý.
+Khu gần sân thuộc tầng thấp nhất theo khán đài. Khi cả sơ đồ thiếu tầng, code lấy một phần ba khu có bounds
+gần tâm hình bao nhất, làm tròn lên và dùng mã khu để phân xử đồng hạng. Khu thiếu dữ liệu phân loại không khớp
+điều kiện gần hoặc xa sân. Quy tắc thiếu điều kiện, không khớp khu hoặc dùng hạng chưa có trả `INVALID_ARGUMENT`
+kèm tên quy tắc. Mỗi hạng có khu nhận theo quy tắc hoặc mặc định có `rule_summary` ghi tiêu chí và số khu thực nhận.
+
 Chuỗi lấy ID cho Admin: `get_admin_event → layout_id → get_seat_layout → zone_id → get_seatmap(showtime_id, zone_id) → seat_id`. Venue: `list_venues → list_seat_layouts / get_admin_layout_tree → layout_id`; `get_seat_layout` trả `venue_id` nên cũng cấp Ref VENUE. Hạng vé (`price_tier_id`) lấy từ `get_admin_event`.
 
 Chưa có metric tỷ lệ chuyển đổi trong backend; biểu đồ và xuất CSV/Excel/PNG thuộc UI, không phải tool.
 
-### 4.4 Tool đề xuất (22) — chỉ tạo pending action
+### 4.4 Tool đề xuất (23) — chỉ tạo pending action
 
 | Tool | Input | Code kiểm và chụp snapshot | Thực thi bằng | Hạn đề xuất |
 |---|---|---|---|---|
@@ -383,9 +422,9 @@ Chưa có metric tỷ lệ chuyển đổi trong backend; biểu đồ và xuấ
 | `propose_create_payment` | `order` (mã đơn) | Đơn PENDING, còn hạn; snapshot `total_amount` | `createPayment` `POST /orders/{order_id}/payments` (Idempotency-Key, `buyer` từ form) | Bằng hạn giữ ghế còn lại |
 | `propose_cancel_order` | `order` (mã đơn) | Đơn PENDING | `cancelOrder` `POST /orders/{order_id}/cancel` | Bằng hạn giữ ghế còn lại |
 | `propose_resend_my_ticket` | `ticket_id` | Vé ISSUED | `resendMyTicket` `POST /tickets/{ticket_id}/resend` | 10 phút |
-| `propose_create_event` | `title, category, description?, seat_layout_id?, home_team?, away_team?, league?, round?, poster_mobile_url?, poster_desktop_url?, max_tickets_per_order?` | Poster là URL http(s) | `createEvent` | 10 phút |
-| `propose_create_showtime` | `event_id, layout_id, starts_at, ends_at, sale_opens_at, sale_closes_at` | `sale_opens_at < sale_closes_at ≤ starts_at < ends_at`; layout PUBLISHED | `createShowtime` | 10 phút |
-| `propose_publish_event` | `event_id` | Event DRAFT | `publishEvent` | 10 phút |
+| `propose_create_event` | `title?, category?, description?, seat_layout_id?, home_team?, away_team?, league?, round?, poster_mobile_url?, poster_desktop_url?, max_tickets_per_order?` | Dùng toàn bộ `event_draft` nếu có. Poster là URL HTTP(S) | `createEvent` | 10 phút |
+| `propose_create_showtime` | `event_id?, layout_id?, starts_at?, ends_at?, sale_opens_at?, sale_closes_at?` | Dùng sự kiện và giờ từ `showtime_draft` nếu có, đọc layout từ sự kiện. `sale_opens_at < sale_closes_at ≤ starts_at < ends_at`; layout PUBLISHED | `createShowtime` | 10 phút |
+| `propose_publish_event` | `event_id` | Event DRAFT, có suất chưa huỷ còn hạn bán, ít nhất một khu bật bán, mọi khu bật bán có hạng. Thiếu poster chỉ cảnh báo. Có FAIL thì phát PublishCheck và trả EVENT_INCOMPLETE | `publishEvent` | 10 phút |
 | `propose_block_seats` | `showtime_id, seat_ids (1–200), reason` | — | `blockSeats` | 10 phút |
 | `propose_unblock_seats` | `showtime_id, seat_ids (1–200)` | — | `unblockSeats` | 10 phút |
 | `propose_admin_resend_ticket` | `ticket_id` | Vé ISSUED | `adminResendTicket` | 10 phút |
@@ -394,6 +433,7 @@ Chưa có metric tỷ lệ chuyển đổi trong backend; biểu đồ và xuấ
 | `propose_seat_layout` | `venue_id?, overview_id?, venue_name?, address?, city?, district?, layout_name?, layout_type?, upload_ids` | Tạo phiên → tải SVG → lưu metadata → phát VenueImportPreview. Với sân mới, dùng thông tin từ `venue_draft` và thứ tự tệp đính kèm của tin nhắn. Nếu preview hợp lệ, tạo ConfirmAction và lưu revision. Nếu không hợp lệ, trả INVALID_SEAT_LAYOUT | `completeVenueImport` (gọi lại trả cùng ID) | 30 phút |
 | `propose_update_event` | `event_id` + trường đổi trong `EventPatchInput` | Đọc `getAdminEvent`; event DRAFT/PUBLISHED; đổi `seat_layout_id` chỉ khi DRAFT và không còn suất dùng layout cũ; snapshot `before` | `updateEvent` | 10 phút |
 | `propose_update_price_tiers` | `event_id, tiers:[{id?, name, price, color?}]` (toàn bộ danh sách) | Đọc hạng hiện có; thẻ hiện thêm/sửa/xoá; snapshot `before` | `putPriceTiers` | 10 phút |
+| `propose_event_pricing` | `event_id` | Cần `pricing_draft` khớp sự kiện, đủ mọi khu. Snapshot layout, hạng, gán giá và khu tắt bán. Preview các khu dùng hạng hiện có. Không đổi trạng thái bán khu của event PUBLISHED | `putPriceTiers` → đọc ID theo tên → `putZonePrices` → `updateZoneSales`, chỉ chạy bước thay đổi | 10 phút |
 | `propose_add_tier_price` | `event_id, tier_id, price, effective_from?, reason?` | Event chưa CANCELLED; snapshot giá hiệu lực và ID các phiên bản giá hiện có | `addSkuPrice` | 10 phút |
 | `propose_update_zone_prices` | `event_id, assignments:[{zone_id, price_tier_id, display_name?}]` (toàn bộ danh sách) | Đã gọi `get_zone_prices_preview` cho cùng sự kiện và danh sách trong turn; snapshot `before` và layout | `putZonePrices` | 10 phút |
 | `propose_update_showtime` | `event_id, showtime_id` + trường đổi trong `seat_layout_id, starts_at, ends_at, sale_opens_at, sale_closes_at` | Đọc suất qua `getAdminEvent`; suất DRAFT hoặc SCHEDULED chưa tới `sale_opens_at`; snapshot `before` | `updateShowtime` | 10 phút |
@@ -409,6 +449,7 @@ Quy tắc:
 - Tổng tiền thật lấy từ đơn backend trả về, không từ snapshot (giá có thể đổi giữa lúc đề xuất và lúc xác nhận).
 - **Đề xuất sửa** (`update_*`, `propose_update_price_tiers`, `propose_update_zone_prices`): payload chứa `before` của mọi trường sắp đổi. Lúc xác nhận, code đọc lại bản hiện tại; trường nào khác `before` → FAILED `STALE_PROPOSAL`, không gửi. Backend chưa có version nên vẫn còn khoảng hở nhỏ giữa lần đọc và lần ghi; chấp nhận vì hệ thống chỉ có 1 admin.
 - **Đề xuất huỷ** (`cancel_event`, `cancel_showtime`): thẻ có `confirm_phrase` (tên sự kiện / giờ suất). Chỉ xác nhận bằng nút kèm cụm gõ lại đúng; xác nhận bằng tin nhắn trả `CONFIRM_PHRASE_REQUIRED`.
+- **Form sự kiện:** mỗi tin nhắn có tối đa một draft, dùng trong lượt đó. `event_draft` yêu cầu title, category, seat_layout_id, và hai đội với FOOTBALL. `showtime_draft` yêu cầu event_id và đủ bốn mốc có múi giờ. `pricing_draft` yêu cầu event_id, hạng tên duy nhất với giá nguyên dương, và tất cả zone_id của layout kèm tier_name (null để tắt bán). Model chỉ nhận thông báo đã điền form.
 - **Nhập sơ đồ**: web tải SVG qua `POST /chat/uploads` (mục 7.1) và gửi `upload_ids` cùng tin nhắn. Với form sân mới, gửi tổng quan trước, sơ đồ ghế sau, kèm `venue_draft` chỉ dùng trong lượt đó. Form gồm `name` (1–200), `address` (1–500), `city` (1–100), `district?` (tối đa 100), `lat?` (−90 đến 90), `lng?` (−180 đến 180), `layout_name` (1–200), `layout_type` (FOOTBALL hoặc CONCERT). Model chỉ thấy thông báo đã điền form và ID tệp, không thấy toạ độ từ form hay nội dung SVG.
 
 Model nhận: `{"ok":true,"data":{"status":"PROPOSED","action_id":"...","expires_at":"..."}}`. Web nhận block `ConfirmAction`.
@@ -428,9 +469,9 @@ Mọi tool đều được code và test. Tool chưa READY nằm trong `AGENT_DI
 
 | Trạng thái | Tool | Điều kiện để bật |
 |---|---|---|
-| **READY** | Toàn bộ tool đọc Buyer/Admin trừ `start_new_venue`, 4 đề xuất Buyer, `propose_create_event`, `propose_create_showtime`, `propose_publish_event`, `propose_block_seats`, `propose_unblock_seats`, `propose_admin_resend_ticket`, `propose_create_venue`, 2 tool quyết định | — |
+| **READY** | Toàn bộ tool đọc Buyer/Admin trừ `start_new_venue`, `start_new_event`, `start_new_showtime`, `start_event_pricing`, 4 đề xuất Buyer, `propose_create_event`, `propose_create_showtime`, `propose_publish_event`, `propose_block_seats`, `propose_unblock_seats`, `propose_admin_resend_ticket`, `propose_create_venue`, 2 tool quyết định | — |
 | **READY, kiểm `before`** | `propose_update_venue`, `propose_update_event`, `propose_update_showtime`, `propose_update_price_tiers`, `propose_add_tier_price`, `propose_update_zone_prices` | Eval A12–A14 đạt. Nên có version/ETag ở backend để đóng khoảng hở (mục 11) |
-| **BẬT THEO CẤU HÌNH** | `propose_cancel_event`, `propose_cancel_showtime`, `propose_seat_layout`, `propose_update_event_visibility`, `propose_update_zone_sales`, `start_new_venue` | Copilot V2.3, route upload, backend visibility và quản lý bán theo khu đã chạy; bật `AGENT_ADMIN_WORKFLOWS_ENABLED` |
+| **BẬT THEO CẤU HÌNH** | `propose_cancel_event`, `propose_cancel_showtime`, `propose_seat_layout`, `propose_update_event_visibility`, `propose_update_zone_sales`, `start_new_venue`, `start_new_event`, `start_new_showtime`, `start_event_pricing`, `propose_event_pricing` | Copilot V2.3, route upload, backend visibility và quản lý bán theo khu đã chạy; bật `AGENT_ADMIN_WORKFLOWS_ENABLED` |
 | **NEEDS_PLATFORM** | poster tải từ máy | Luồng upload và cập nhật poster trong chat |
 
 ## 5. Quyền và an toàn (guardrails)
@@ -505,6 +546,7 @@ Bước nào sai thì dừng ngay, không gọi backend, trả envelope lỗi m�
 | `INVALID_TOOL_RESULT` | Không dùng làm bằng chứng, không ghi Ref; model báo không đọc được dữ liệu |
 | `SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `STALE_PROPOSAL`, `ACTION_NOT_PENDING`, `HOLD_EXPIRED` | Không thực thi đề xuất cũ; user hỏi tiếp thì đọc lại và đề xuất mới |
 | `RATE_LIMITED`, `BACKEND_UNAVAILABLE` | Đọc: thử lại tối đa 2 lần, backoff, tôn trọng `Retry-After` và deadline. Ghi: không thử lại mù |
+| `FORM_SUBMITTED` | Chặn tool mở lại đúng form đã gửi trong lượt, không tạo block hay gọi backend. Trả message hướng model gọi tool đề xuất tương ứng. |
 | `PROPOSAL_ALREADY_CREATED` | Turn chạy tiếp; model báo đã có thẻ, user xác nhận hoặc đổi ý ở lượt sau |
 | `LIMIT_EXCEEDED`, `CONTEXT_LIMIT` | `turn.failed`, giữ đề xuất đã tạo |
 | `EXECUTION_UNKNOWN` | Tra lại theo bảng mục 7, đúng operation và Idempotency-Key; không tạo key mới, không báo thành công/thất bại khi chưa có bằng chứng |
@@ -539,6 +581,8 @@ Thứ tự context (phần đầu ổn định để dùng prompt cache):
 1. System prompt + schema tool của role
 2. Summary + lịch sử gần (giữ trọn cặp tool call/result)
 3. Context động: giờ hiện tại VN, đề xuất PENDING (nếu có), kết quả thực thi chưa được model thấy
+   Với Admin, nếu block mới nhất là form sự kiện, suất hoặc giá chưa gửi, thêm dòng mô tả form đang mở
+   từ block đã lưu. Form giá có tên sự kiện, event_id và danh sách hạng kèm giá.
 4. Tin nhắn mới
 5. Kết quả tool của turn hiện tại
 
@@ -676,9 +720,10 @@ Thẻ huỷ có `"confirm_phrase":"<tên sự kiện hoặc giờ suất>"`: web
    - 2xx → `SUCCEEDED`, lưu kết quả đã lọc.
    - 4xx → `FAILED` + mã backend (ví dụ `SEAT_TAKEN`, `HOLD_EXPIRED`).
    - Timeout/5xx → đọc lại một lần theo bảng tra dưới; vẫn không rõ → `UNKNOWN`.
-5. Ghi MESSAGE `SYSTEM_EVENT` `{operation, status, code?, ids}`; thêm Ref cho ID mới (ví dụ `order_id`); phát block `ActionResult` + block kết quả.
+5. Ghi MESSAGE `SYSTEM_EVENT` `{operation, status, code?, ids, completed_steps?}`; thêm Ref cho ID mới (ví dụ `order_id`); phát block `ActionResult` + block kết quả.
 6. **Hold thành công:** code tự tạo đề xuất `CREATE_PAYMENT` cho đơn vừa tạo, phát `OrderSummary` + `ConfirmAction` có form. Nếu `total_amount` khác snapshot (ghế đôi hoặc giá vừa đổi) → thêm `notice WARN` nêu tổng mới; user có thể hủy đơn.
 7. **Payment thành công:** phát `PaymentLink` (URL chỉ tới web, không vào model). Trạng thái PAID chỉ do IPN/querydr của backend; chat biết khi user hỏi lại (`get_payment`/`get_order`).
+8. **Copilot sự kiện** (`AGENT_ADMIN_WORKFLOWS_ENABLED`): tạo bản nháp mở form suất diễn. Thêm suất mở form giá nếu khu bật bán còn thiếu giá. Khi giá đã đủ hoặc vừa lưu cấu hình giá, code kiểm tra điều kiện công bố: còn điều kiện thiếu thì phát `PublishCheck`, đủ điều kiện thì tạo `ConfirmAction` để admin xác nhận công bố. Sự kiện đã công bố không có đề xuất công bố lại. Các bước này xuất hiện ngay trong kết quả xác nhận; lỗi khi dựng bước tiếp theo vẫn giữ kết quả thao tác đã thành công.
 
 **Tra khi không rõ kết quả:**
 
@@ -697,6 +742,8 @@ Thẻ huỷ có `"confirm_phrase":"<tên sự kiện hoặc giờ suất>"`: web
 | CANCEL_EVENT / CANCEL_SHOWTIME | — | `getAdminEvent`: CANCELLED → SUCCEEDED |
 | UPDATE_EVENT_VISIBILITY | Có (đặt trạng thái đích) | Gọi lại |
 | UPDATE_ZONE_SALES | Có (PATCH cùng trạng thái bán cho danh sách khu) | Đọc lại event và layout: đã ở trạng thái đích → SUCCEEDED, còn bằng `before` → gọi lại |
+| UPDATE_EVENT_PRICING | Tạo đề xuất mới từ cấu hình hiện tại | Dừng khi một bước lỗi, trả FAILED và `completed_steps`. Nếu có cả khu bật lẫn khu tắt, gửi các lô PATCH riêng cho từng trạng thái. Backend có thể từ chối bước hạng vé nếu admin xoá hạng còn được gán cho khu. |
+
 
 EXECUTION `UNKNOWN` được tra lại khi user mở lại hội thoại (`GET /chat/conversations/{id}`) bằng token của user đó. Không có job nền.
 
@@ -970,7 +1017,7 @@ Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa
 
 | Span tự tạo | Loại | Khóa số liệu trong allowlist |
 |---|---|---|
-| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used`, `mid_stream_retry` ghi khi kết thúc lượt |
+| `chat.turn` | `CHAIN` | `chat.form_draft` chỉ ghi loại form đã gửi (`venue\|event\|showtime\|pricing`), không ghi nội dung. `tool_calls`, `model_calls`, `fallback_used`, `mid_stream_retry` ghi khi kết thúc lượt |
 | `context.build` | `CHAIN` | `history_messages` đếm tin nhắn lịch sử được đưa vào context, `summary_used` cho biết có dùng tóm tắt, `context_tokens_est` là số token ước tính |
 | `context.compact` | `CHAIN` | `compacted`, `tokens_before`, `tokens_after`, `context_tokens_est` là ước tính trước khi nén |
 | `backend.http` | `TOOL` | `http.method`, `http.route`, `http.status_code` khi nhận được phản hồi, `retry_count` là số lần đã thử lại (bắt đầu từ 0) |

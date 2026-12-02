@@ -32,6 +32,24 @@ async def test_readyAdminProposal_createsPending_withoutBusinessWrite(name, monk
     backend.read.return_value = {"id": str(identifier), "status": "DRAFT", "title": "Demo"}
     if name == "propose_create_showtime":
         backend.read.return_value = {"id": str(identifier), "status": "PUBLISHED"}
+    if name == "propose_publish_event":
+        tier_id, zone_id = str(uuid4()), str(uuid4())
+        event = backend.read.return_value | {
+            "category": "CONCERT",
+            "seat_layout_id": str(identifier),
+            "showtimes": [
+                {
+                    "id": str(uuid4()),
+                    "seat_layout_id": str(identifier),
+                    "status": "DRAFT",
+                    "starts_at": (now + timedelta(days=2)).isoformat(),
+                    "sale_closes_at": (now + timedelta(days=1)).isoformat(),
+                }
+            ],
+            "price_tiers": [{"id": tier_id, "name": "VIP", "price": 100000}],
+            "zone_prices": [{"zone_id": zone_id, "price_tier_id": tier_id}],
+        }
+        backend.read.side_effect = [event, {"id": str(identifier), "zones": [{"id": zone_id, "code": "A"}]}]
     create = AsyncMock(return_value=(uuid4(), 1))
     monkeypatch.setattr(pending, "create", create)
     monkeypatch.setattr(base.repositories, "has_ref", AsyncMock(return_value=True))

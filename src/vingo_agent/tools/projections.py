@@ -382,6 +382,8 @@ class _AdminShowtime(BaseModel):
     layout_id: UUID = Field(validation_alias="seat_layout_id")
     starts_at: Timestamp
     status: ShowtimeStatus
+    sale_closes_at: Timestamp | None = None
+    cancelled_at: Timestamp | None = None
 
 
 class _AdminTier(_Tier):
@@ -397,10 +399,19 @@ class _AdminAssignment(BaseModel):
 
 class _AdminEventDetail(_AdminEvent):
     layout_id: UUID | None = Field(default=None, validation_alias="seat_layout_id")
+    poster_mobile_url: str | None = Field(default=None, exclude=True)
+    poster_desktop_url: str | None = Field(default=None, exclude=True)
     disabled_zone_ids: list[UUID] = Field(default_factory=list)
     showtimes: list[_AdminShowtime]
     price_tiers: list[_AdminTier]
     zone_prices: list[_AdminAssignment]
+
+
+def admin_event_detail(raw: dict) -> _AdminEventDetail:
+    try:
+        return _AdminEventDetail.model_validate(raw)
+    except ValidationError:
+        raise ToolError("INVALID_TOOL_RESULT") from None
 
 
 class _AdminZonePreview(BaseModel):

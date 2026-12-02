@@ -35,7 +35,7 @@ from vingo_agent.agents.factory import (
 from vingo_agent.api.sse import EventType, StreamEvent
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
-from vingo_agent.context.builder import build_context
+from vingo_agent.context.builder import build_context, open_form_context
 from vingo_agent.context.compaction import compact_if_needed
 from vingo_agent.context.tokens import TokenEstimator, text_chars
 from vingo_agent.guardrails.input import InputRejected, check_input, redact
@@ -43,7 +43,7 @@ from vingo_agent.guardrails.limits import usage_limits
 from vingo_agent.observability.logging import denied, log_event
 from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.persistence import repositories as repo
-from vingo_agent.schemas.blocks import SeatMap, VenueImportPreview
+from vingo_agent.schemas.blocks import PublishCheck, SeatMap, VenueImportPreview
 from vingo_agent.tools.base import ToolError, TurnDeps
 from vingo_agent.tools.blocks import build_block
 
@@ -148,7 +148,19 @@ async def run_turn(*, conversation_id, request, principal):
         raise HTTPException(exc.status_code, exc.code) from exc
     # Xóa tham chiếu tới input thô trước khi tạo iterator sống qua toàn bộ stream.
     selection, visible_action, upload_ids = request.selection, request.visible_action, request.upload_ids
-    venue_draft = request.venue_draft
+    drafts = {
+        "venue_draft": request.venue_draft,
+        "event_draft": request.event_draft,
+        "showtime_draft": request.showtime_draft,
+        "pricing_draft": request.pricing_draft,
+    }
+    draft_kind = next((field.removesuffix("_draft") for field, draft in drafts.items() if draft is not None), None)
+    draft_context = {
+        "venue": "Admin đã điền form tạo sân mới.",
+        "event": "Admin đã gửi form tạo sự kiện. Gọi propose_create_event không tham số.",
+        "showtime": "Admin đã gửi form tạo suất. Gọi propose_create_showtime không tham số.",
+        "pricing": "Admin đã gửi form cấu hình giá sự kiện. Gọi propose_event_pricing với event_id.",
+    }.get(draft_kind)
     del request
 
     async def stream():
@@ -156,6 +168,8 @@ async def run_turn(*, conversation_id, request, principal):
         with span(
             "chat.turn", kind="CHAIN", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
         ) as trace:
+            if draft_kind is not None:
+                trace.set_attribute("chat.form_draft", draft_kind)
             set_content(trace, input=text)
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
             usage = RunUsage()
@@ -190,6 +204,7 @@ async def run_turn(*, conversation_id, request, principal):
                             "text": final_text,
                             "blocks": list(blocks.values()),
                             "notices": notices,
+                            **({"submitted_form": draft_kind} if draft_kind else {}),
                             **({"code": code} if state == "FAILED" else {}),
                         },
                     )
@@ -206,6 +221,9 @@ async def run_turn(*, conversation_id, request, principal):
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
+                        open_form = None
+                        if principal.role == "ADMIN" and settings.agent_admin_workflows_enabled and draft_kind is None:
+                            open_form = open_form_context(await repo.latest_turn_blocks(conversation_id))
 
                         tool_schema_size = text_chars(
                             json.dumps(
@@ -237,13 +255,14 @@ async def run_turn(*, conversation_id, request, principal):
                                     conversation_id,
                                     now_vn=now,
                                     pending_action=pending,
+                                    open_form=open_form,
                                     new_message=text,
                                     trace=context_trace,
                                 )
-                                if venue_draft is not None:
+                                if draft_context is not None:
                                     messages = [
                                         *messages,
-                                        ModelRequest(parts=[UserPromptPart("Admin đã điền form tạo sân mới.")]),
+                                        ModelRequest(parts=[UserPromptPart(draft_context)]),
                                     ]
                                 tokens = estimator.estimate(text_chars(messages) + len(prompt), tool_schema_size)
                                 context_trace.set_attribute("context_tokens_est", tokens)
@@ -318,8 +337,8 @@ async def run_turn(*, conversation_id, request, principal):
                                 turn_id,
                                 backend,
                                 visible_action=visible_action,
-                                venue_draft=venue_draft,
                                 message_upload_ids=tuple(upload_ids),
+                                **drafts,
                             )
                             history_count = len(history)
                             async with agent.iter(
@@ -464,7 +483,7 @@ async def run_turn(*, conversation_id, request, principal):
                                                         deps.blocks[:] = [
                                                             block
                                                             for block in deps.blocks
-                                                            if isinstance(block, VenueImportPreview)
+                                                            if isinstance(block, (VenueImportPreview, PublishCheck))
                                                         ]
                                                     for block in deps.blocks:
                                                         data = block.model_dump(mode="json")
