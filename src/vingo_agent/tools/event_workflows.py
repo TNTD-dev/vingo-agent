@@ -1,5 +1,6 @@
 """Form và đề xuất cấu hình sự kiện cho Admin Copilot."""
 
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from typing import Annotated
@@ -16,6 +17,7 @@ from vingo_agent.schemas import blocks
 from vingo_agent.schemas.chat import EventCategory, PricingTier, Role, Strict, VenueName
 from vingo_agent.tools.base import ToolError, TurnDeps, ok, require_ref
 from vingo_agent.tools.catalog import price_tiers, uuid_text, zone_prices
+from vingo_agent.tools.pricing_rules import ZoneRule, classify_near_field
 from vingo_agent.tools.projections import admin_event_detail, project
 from vingo_agent.tools.proposals import _admin_proposal, _changes
 
@@ -164,8 +166,17 @@ async def start_event_pricing(
     tiers: list[PricingTier] | None = None,
     assignments: list[ZoneTierSuggestion] | None = None,
     disabled_zone_codes: list[str] | None = None,
+    zone_rules: list[ZoneRule] | None = None,
+    default_tier: VenueName | None = None,
 ) -> blocks.EventPricingForm:
-    """Mở form cấu hình giá khi admin muốn đặt hạng vé hoặc giá theo khu. Chỉ điền gợi ý admin đã nói.
+    """Mở form mới với gợi ý của admin, kể cả khi đang có form giá mở và admin nhắn chỉnh.
+    Dùng assignments cho mã khu cụ thể, zone_rules cho khán đài, tầng, gần sân, mã chứa chữ hoặc loại khu.
+    Mỗi rule có ít nhất một điều kiện; các điều kiện cùng đúng, rule trước thắng rule sau.
+    Khi admin nói "còn lại" hoặc "các khu khác", phải đặt default_tier.
+    Ví dụ "VIP01, VIP02 giá 1 triệu, còn lại NORMAL 500k": khai báo hai hạng VIP và NORMAL
+    trong tiers, gán VIP01 và VIP02 vào VIP qua assignments, đặt default_tier="NORMAL".
+    Ví dụ "gần sân VIP, còn lại NORMAL": zone_rules=[{"tier_name":"VIP","near_field":true}],
+    default_tier="NORMAL". Code dùng tầng hoặc bounds để chọn khu; không hỏi lại khi sơ đồ có dữ liệu.
     → getAdminEvent"""
     deps = ctx.deps
     await require_ref(deps, "EVENT", event_id)
@@ -175,7 +186,29 @@ async def start_event_pricing(
         tiers=tiers,
         assignments=assignments,
         disabled_zone_codes=disabled_zone_codes,
+        zone_rules=zone_rules,
+        default_tier=default_tier,
     )
+
+
+def _apply_zone_rules(zones_by_code, rules, tier_names, zone_hints):
+    near_field = classify_near_field(zones_by_code) if any(rule.near_field is not None for rule in rules) else {}
+    rule_summaries = defaultdict(list)
+    for index, rule in enumerate(rules, start=1):
+        criteria = rule.describe()
+        label = f"Quy tắc {index} ({rule.tier_name} · {criteria or 'thiếu điều kiện'})"
+        if rule.tier_name not in tier_names:
+            raise ToolError("INVALID_ARGUMENT", message=f"{label}: hạng vé chưa có.")
+        matches = [
+            code for code, zone in zones_by_code.items() if criteria and rule.matches(zone, near_field.get(code))
+        ]
+        if not matches:
+            raise ToolError("INVALID_ARGUMENT", message=f"{label}: không khớp khu nào.")
+        unassigned = [code for code in matches if code not in zone_hints]
+        zone_hints.update(dict.fromkeys(unassigned, rule.tier_name))
+        if unassigned:
+            rule_summaries[rule.tier_name].append(f"{criteria} · {len(unassigned)} khu")
+    return rule_summaries
 
 
 async def build_pricing_form(
@@ -185,6 +218,8 @@ async def build_pricing_form(
     tiers: list[PricingTier] | None = None,
     assignments: list[ZoneTierSuggestion] | None = None,
     disabled_zone_codes: list[str] | None = None,
+    zone_rules: list[ZoneRule] | None = None,
+    default_tier: VenueName | None = None,
 ) -> blocks.EventPricingForm:
     event, layout = await _event_layout(backend, event_id)
     detail = admin_event_detail(event)
@@ -197,15 +232,35 @@ async def build_pricing_form(
     disabled_hints = set(disabled_zone_codes or []) if detail.status == "DRAFT" else set()
     zones = layout_zone_map(layout)
     codes = {zone["code"] for zone in zones.values()}
+    tier_names = by_name.keys() | suggestions.keys()
     if (
         len(suggestions) != len(tiers or [])
         or len(zone_hints) != len(assignments or [])
         or (zone_hints.keys() | disabled_hints) - codes
-        or set(zone_hints.values()) - (by_name.keys() | suggestions.keys())
+        or set(zone_hints.values()) - tier_names
     ):
         raise ToolError("INVALID_ARGUMENT")
     assigned = {row["zone_id"]: by_id.get(row["price_tier_id"]) for row in zone_prices(event)}
     disabled = {str(zone_id) for zone_id in detail.disabled_zone_ids}
+    zones_by_code = {
+        code: item | {"code": code} for item in layout["zones"] for code in [zones[uuid_text(item["id"])]["code"]]
+    }
+    rule_summaries = _apply_zone_rules(zones_by_code, zone_rules or [], tier_names, zone_hints)
+    if default_tier is not None:
+        if default_tier not in tier_names:
+            raise ToolError("INVALID_ARGUMENT", message=f"Hạng vé mặc định {default_tier} chưa có.")
+        remaining = [
+            zone["code"]
+            for zone_id, zone in zones.items()
+            if zone_id not in disabled
+            and not assigned.get(zone_id)
+            and zone["code"] not in zone_hints
+            and zone["code"] not in disabled_hints
+        ]
+        zone_hints.update(dict.fromkeys(remaining, default_tier))
+        if remaining:
+            rule_summaries[default_tier].append(f"các khu còn lại · {len(remaining)} khu")
+    summaries_by_tier = {name: f"{name} · " + " / ".join(parts) for name, parts in rule_summaries.items()}
     return blocks.EventPricingForm(
         event_id=event_id,
         event_status=detail.status,
@@ -219,6 +274,7 @@ async def build_pricing_form(
                 or by_name.get(name, {}).get("color")
                 or PALETTE[index % len(PALETTE)],
                 suggested=name in suggestions,
+                rule_summary=summaries_by_tier.get(name),
             )
             for index, name in enumerate(dict.fromkeys((*by_name, *suggestions)))
         ],

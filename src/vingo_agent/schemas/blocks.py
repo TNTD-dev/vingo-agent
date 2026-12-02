@@ -291,6 +291,7 @@ class EventPricingTier(BaseModel):
     price: int
     color: str
     suggested: bool
+    rule_summary: str | None = None
 
 
 class EventPricingZone(BaseModel):

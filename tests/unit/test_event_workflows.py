@@ -18,6 +18,7 @@ from vingo_agent.config import get_settings
 from vingo_agent.guardrails.tool import guarded_tool
 from vingo_agent.schemas.chat import Role, SendMessageRequest
 from vingo_agent.tools import base, event_workflows, proposals
+from vingo_agent.tools.pricing_rules import classify_near_field
 
 TIMES = {
     "sale_opens_at": "2030-12-07T02:00:00Z",
@@ -214,6 +215,114 @@ async def test_startEventPricing_mergesSuggestions_andValidatesZones(setup_event
         "code"
     ] == "INVALID_ARGUMENT"
     e.backend.write.assert_not_called()
+
+
+def test_nearField_usesLowestLevelPerStand():
+    zones = {
+        "A2": {"stand_code": "A", "level": 2},
+        "A5": {"stand_code": "A", "level": 5},
+        "B5": {"stand_code": "B", "level": 5},
+        "B6": {"stand_code": "B", "level": 6},
+        "C": {"stand_code": "C"},
+    }
+    assert classify_near_field(zones) == {"A2": True, "A5": False, "B5": True, "B6": False}
+
+
+def test_nearField_usesClosestThirdToBoundsCenter_whenNoLevels():
+    zones = {
+        code: {"bounds": {"x": x, "y": 0, "width": width, "height": 2}}
+        for code, x, width in [("A", 0, 20), ("B", 25, 10), ("C", 45, 10), ("D", 55, 10), ("E", 75, 30)]
+    }
+    assert classify_near_field(zones | {"F": {}}) == {"A": False, "B": False, "C": True, "D": True, "E": False}
+
+
+async def test_startEventPricing_appliesOrderedAndRules_atMyDinh(setup_event):
+    e = setup_event
+    e.zones[:] = [
+        {
+            "id": str(uuid4()),
+            "code": f"{stand}{level}-VIP",
+            "stand_code": stand,
+            "level": level,
+            "kind": "STANDING" if stand == "D" else "SEATED",
+        }
+        for stand in "ABCD"
+        for level in (2, 5)
+    ]
+    tool = guarded_tool("start_event_pricing", e.tools["start_event_pricing"])
+    assert (await tool.function(e.ctx, event_id=e.event_id))["ok"]
+    result = await tool.function(
+        e.ctx,
+        event_id=e.event_id,
+        tiers=[{"name": "Premium", "price": 1000000}, {"name": "NORMAL", "price": 500000}],
+        assignments=[{"zone_code": "B2-VIP", "tier_name": "NORMAL"}],
+        zone_rules=[
+            {
+                "tier_name": "Premium",
+                "stands": ["a", "b", "d"],
+                "levels": [2],
+                "code_contains": "-vip",
+                "kind": "SEATED",
+            },
+            {"tier_name": "Vip", "near_field": True},
+        ],
+        default_tier="NORMAL",
+    )
+    assert result["ok"]
+    original, updated = e.ctx.deps.blocks
+    assert all(zone.tier_name is None for zone in original.zones)
+    assert {zone.code: zone.tier_name for zone in updated.zones} == {
+        "A2-VIP": "Premium",
+        "B2-VIP": "NORMAL",
+        "C2-VIP": "Vip",
+        "D2-VIP": "Vip",
+        **{f"{stand}5-VIP": "NORMAL" for stand in "ABCD"},
+    }
+    assert all(zone.suggested for zone in updated.zones)
+    assert {tier.name: tier.rule_summary for tier in updated.tiers} == {
+        "Premium": "Premium · khán đài a, b, d, tầng 2, mã chứa -vip, khu ngồi · 1 khu",
+        "Vip": "Vip · gần sân · 2 khu",
+        "NORMAL": "NORMAL · các khu còn lại · 4 khu",
+    }
+    e.backend.write.assert_not_called()
+
+
+async def test_startEventPricing_defaultFills_onlyUnassignedEnabledZones(setup_event):
+    e = setup_event
+    e.event["zone_prices"] = [{"zone_id": e.zones[0]["id"], "price_tier_id": e.event["price_tiers"][0]["id"]}]
+    e.event["disabled_zone_ids"] = [e.zones[2]["id"]]
+    tool = guarded_tool("start_event_pricing", e.tools["start_event_pricing"])
+    assert (
+        await tool.function(
+            e.ctx,
+            event_id=e.event_id,
+            tiers=[{"name": "NORMAL", "price": 500000}],
+            default_tier="NORMAL",
+        )
+    )["ok"]
+    assert [(z.tier_name, z.suggested) for z in e.ctx.deps.blocks[-1].zones] == [
+        ("Vip", False),
+        ("NORMAL", True),
+        (None, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "detail"),
+    [
+        ({"zone_rules": [{"tier_name": "Vip"}]}, "thiếu điều kiện"),
+        ({"zone_rules": [{"tier_name": "Vip", "stands": ["D"]}]}, "khán đài D"),
+        ({"zone_rules": [{"tier_name": "VIP", "code_contains": "A"}]}, "VIP · mã chứa A"),
+        ({"default_tier": "NORMAL"}, "NORMAL"),
+    ],
+)
+async def test_startEventPricing_explainsInvalidRuleOrDefault(setup_event, args, detail):
+    e = setup_event
+    tool = guarded_tool("start_event_pricing", e.tools["start_event_pricing"])
+    result = await tool.function(e.ctx, event_id=e.event_id, **args)
+    assert result["error"]["code"] == "INVALID_ARGUMENT"
+    assert detail in result["error"]["message"]
+    assert not e.ctx.deps.blocks
 
 
 def pricing_draft(e):
@@ -541,3 +650,21 @@ async def test_saveCreateEvent_keepsSuccess_whenBuildingNextFormFails(setup_even
 def test_eventActionResult_hasStepMessage(operation, message):
     assert result_blocks(uuid4(), operation, ("SUCCEEDED", None, {}))[0].message == message
     assert get_spec(pending.Operation.PUBLISH_EVENT).after_success is None
+
+
+def test_nearField_derivesStandAndLevel_fromZoneCode_whenApiOmitsThem():
+    # API sơ đồ thật chỉ trả id/code/label/kind/capacity (Mỹ Đình: A/B có T2 và T5, C/D chỉ T2).
+    from vingo_agent.tools.pricing_rules import ZoneRule, classify_near_field
+
+    codes = ["A-T2-Z01", "A-T2-Z05-VIP", "A-T5-Z01", "B-T2-Z01", "B-T5-Z09", "C-T2-Z01", "D-T2-Z11"]
+    zones = {code: {"code": code, "kind": "SEATED"} for code in codes}
+    near = classify_near_field(zones)
+    assert {code for code, value in near.items() if value} == {
+        "A-T2-Z01",
+        "A-T2-Z05-VIP",
+        "B-T2-Z01",
+        "C-T2-Z01",
+        "D-T2-Z11",
+    }
+    assert ZoneRule(tier_name="VIP", stands=["a"], levels=[5]).matches(zones["A-T5-Z01"], near["A-T5-Z01"])
+    assert not ZoneRule(tier_name="VIP", stands=["B"]).matches(zones["A-T2-Z01"], near["A-T2-Z01"])

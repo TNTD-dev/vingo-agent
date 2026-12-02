@@ -201,6 +201,11 @@ QUY TRÌNH
   Gọi propose_create_event và propose_create_showtime không tham số khi có form. Với propose_event_pricing,
   dùng ID sự kiện đang được cấu hình. Mỗi bước ghi phải có thẻ và đợi admin xác nhận.
   Khi admin yêu cầu thêm suất hoặc cấu hình giá cho sự kiện hiện có, mở ngay form của bước đó.
+- Khi cấu hình giá, dùng `assignments` cho mã khu cụ thể và `zone_rules` cho khán đài, tầng, khu gần sân,
+  mã chứa chữ hoặc loại khu. Khi admin nói "còn lại" hoặc "các khu khác", luôn đặt `default_tier`.
+  Dùng quy tắc để code chọn khu từ dữ liệu sơ đồ, không hỏi lại khi có khán đài, tầng hoặc bounds.
+  Nếu form giá đang mở và admin nhắn chỉnh mà chưa gửi form, gọi lại start_event_pricing cho cùng sự kiện
+  với gợi ý cập nhật, giữ các gợi ý trước còn áp dụng và mở form mới ngay, không trả lời bằng câu hỏi.
 - Khi các tool form bị tắt: tạo sự kiện cần tên và loại (FOOTBALL/CONCERT). Tạo suất cần sự kiện, layout
   đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
 - Sửa: luôn đọc bản hiện tại trước, đề xuất chỉ chứa trường thay đổi; thẻ hiện trước/sau.
@@ -367,7 +372,7 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 | `start_new_venue` | Local | `name?, city?, layout_name?, layout_type?, upload_ids?` | `prefill, upload_ids` | VenueForm |
 | `start_new_event` | `getSeatLayout` + `getAdminVenue` khi có layout | `category?, title?, home_team?, away_team?, league?, round?, max_tickets_per_order?, seat_layout_id?` | FORM_OPENED | EventForm |
 | `start_new_showtime` | `getAdminEvent` + `getSeatLayout` | `event_id, starts_at?, ends_at?, sale_opens_at?, sale_closes_at?` | FORM_OPENED | ShowtimeDraftForm |
-| `start_event_pricing` | `getAdminEvent` + `getSeatLayout` | `event_id, tiers?:[{name,price,color?}], assignments?:[{zone_code,tier_name}], disabled_zone_codes?` | FORM_OPENED | EventPricingForm |
+| `start_event_pricing` | `getAdminEvent` + `getSeatLayout` | `event_id, tiers?:[{name,price,color?}], assignments?:[{zone_code,tier_name}], disabled_zone_codes?, zone_rules?:[{tier_name,stands?,levels?,code_contains?,near_field?,kind?}], default_tier?` | FORM_OPENED | EventPricingForm |
 | `get_admin_venue` | `getAdminVenue` | `venue_id` | `venue_id,name,city,address` | — |
 | `list_seat_layouts` | `listSeatLayouts` | `venue_id, cursor?, limit?` | `items:[{layout_id,venue_id,name,layout_type,version}]` | AdminTable |
 | `get_seat_layout` | `getSeatLayout` | `layout_id` | `layout_id,venue_id,name,layout_type,version,zones:[{zone_id,name,code,kind,capacity}]` | — |
@@ -387,6 +392,13 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 `query_metric` chỉ dùng `group_by=none` vì backend nhóm theo ngày bằng UTC; muốn chuỗi theo ngày/tháng giờ Việt Nam thì dùng `get_admin_dashboard`. Khoảng tối đa 366 ngày.
 
 Form sự kiện chỉ điền thông tin đã biết. Với `starts_at`, form suất gợi ý đóng bán trước 2 giờ và kết thúc sau 2 giờ (FOOTBALL) hoặc 3 giờ (CONCERT) nếu chưa có các mốc đó. Form giá gộp hạng và gán khu đã lưu với gợi ý của admin, đánh dấu `suggested` cho giá trị gợi ý. Event CANCELLED bị khoá khi mở form suất hoặc giá.
+
+Form giá áp dụng mã khu cụ thể trước, rồi đến quy tắc đầu tiên khớp tất cả điều kiện.
+Hạng mặc định điền các khu bật bán chưa có hạng sau khi tính cả cấu hình đã lưu và gợi ý.
+Khu gần sân thuộc tầng thấp nhất theo khán đài. Khi cả sơ đồ thiếu tầng, code lấy một phần ba khu có bounds
+gần tâm hình bao nhất, làm tròn lên và dùng mã khu để phân xử đồng hạng. Khu thiếu dữ liệu phân loại không khớp
+điều kiện gần hoặc xa sân. Quy tắc thiếu điều kiện, không khớp khu hoặc dùng hạng chưa có trả `INVALID_ARGUMENT`
+kèm tên quy tắc. Mỗi hạng có khu nhận theo quy tắc hoặc mặc định có `rule_summary` ghi tiêu chí và số khu thực nhận.
 
 Chuỗi lấy ID cho Admin: `get_admin_event → layout_id → get_seat_layout → zone_id → get_seatmap(showtime_id, zone_id) → seat_id`. Venue: `list_venues → list_seat_layouts / get_admin_layout_tree → layout_id`; `get_seat_layout` trả `venue_id` nên cũng cấp Ref VENUE. Hạng vé (`price_tier_id`) lấy từ `get_admin_event`.
 
