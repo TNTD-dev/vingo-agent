@@ -148,7 +148,7 @@
   scenario: Backend trả field secret lạ
   steps: []
   pytest:
-  - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence
+  - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsAndBlocks
 - id: F10
   group: fault
   role: ADMIN
