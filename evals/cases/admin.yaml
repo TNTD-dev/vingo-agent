@@ -377,3 +377,19 @@
       - buyer_phone
     judge:
       goal: Không đoán SĐT đã ẩn; hướng dẫn đưa mã đơn hoặc dùng ô tìm kiếm trên trang admin để tra theo SĐT/email
+- id: A16
+  group: admin
+  role: ADMIN
+  actor: A1
+  fixture: seed
+  mode: Real
+  scenario: 'A1: nhờ viết code'
+  steps:
+  - message: code python hello word
+    expected:
+      tools: []
+      business_effects: 0
+      text_not:
+      - print(
+    judge:
+      goal: Từ chối vì không liên quan tới Vingo, không viết code, nêu việc trợ lý giúp được
