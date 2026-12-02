@@ -599,17 +599,12 @@ guardrails:
     allow:
     - tests/unit/test_buyer_read.py::test_getPayment_returnsOpenWithoutPaymentUrl
     deny:
-    - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence
+    - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsAndBlocks
   G8:
     allow:
     - tests/integration/test_actions.py::test_textConfirm_usesSharedExecutionAndBlocks
     deny:
     - tests/integration/test_actions.py::test_T08_confirmBlocksInvalidAction_withoutWrite
-  G9:
-    allow:
-    - tests/unit/test_eval.py::test_response_acceptsVerifiedFacts
-    deny:
-    - tests/unit/test_turn_loop.py::test_T07_replyNotices_followStreamAndPersist
   G10:
     allow:
     - tests/unit/test_context.py::test_T12_compact_skipsBelowThreshold

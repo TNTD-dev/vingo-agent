@@ -38,7 +38,6 @@ CUSTOM_KINDS = {
     "chat.turn": "CHAIN",
     "context.build": "CHAIN",
     "context.compact": "CHAIN",
-    "response.check": "GUARDRAIL",
     "backend.http": "TOOL",
     "action.confirm": "CHAIN",
     "lookup": "TOOL",
@@ -123,7 +122,7 @@ async def test_turn_trace_hasSpanTree(traces, turn_env, monkeypatch, respx_mock)
     assert len({s.context.trace_id for s in spans}) == 1
     assert root.attributes["session.id"] == str(cid)
     assert root.attributes["outcome"] == "COMPLETED"
-    assert {"context.build", "context.compact", "response.check"} <= {s.name for s in spans}
+    assert {"context.build", "context.compact"} <= {s.name for s in spans}
 
 
 @pytest.mark.parametrize("traces", [False, True], indirect=True)
@@ -377,9 +376,6 @@ async def test_customSpans_haveOpeninferenceKind(traces, turn_env, monkeypatch, 
     assert turn["model_calls"] == (3 if mid_stream else 2)
     assert turn["fallback_used"] is fallback
     assert turn["mid_stream_retry"] is mid_stream
-    check = next(span.attributes for span in custom if span.name == "response.check")
-    assert check["warnings"] == 2
-    assert check["warning_types"] == ("UNVERIFIED_CLAIM", "UNVERIFIED_AMOUNT")
 
 
 async def test_contextBuild_recordsCounts(traces, turn_env, monkeypatch, respx_mock):

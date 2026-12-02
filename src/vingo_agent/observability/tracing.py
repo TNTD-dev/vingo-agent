@@ -41,8 +41,6 @@ ALLOWED_ATTRIBUTES = frozenset(
         "http.route",
         "http.status_code",
         "retry_count",
-        "warnings",
-        "warning_types",
     }
 )
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})

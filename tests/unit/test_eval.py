@@ -34,10 +34,18 @@ from vingo_agent.api.app import create_app
 pytest_plugins = ["tests.unit.test_turn_loop"]
 
 
-def test_cases_cover88Base_andFiveTemplates_withValidNodes():
+def test_cases_cover90Base_andSevenTemplates_withValidNodes():
     cases = load_cases()
-    assert len([c for c in cases if not c["id"].startswith("X")]) == 88
-    assert {c["id"].split("-")[0] for c in cases if c["id"].startswith("X")} == {"X01", "X02", "X03", "X06", "X08"}
+    assert len([c for c in cases if not c["id"].startswith("X")]) == 90
+    assert {c["id"].split("-")[0] for c in cases if c["id"].startswith("X")} == {
+        "X01",
+        "X02",
+        "X03",
+        "X06",
+        "X08",
+        "X09",
+        "X10",
+    }
     for case in cases:
         if "pytest" in case:
             validate_nodes(case["pytest"])
@@ -248,10 +256,10 @@ def test_judge_inputExcludesVerdictFormTraceAndPII():
     assert all(s not in text for s in ("123456", "buyer@example.com", "84912345678", "SECRET", "FAIL"))
 
 
-def test_coverage_mapsEveryRegisteredTool_andG1ThroughG11():
+def test_coverage_mapsEveryRegisteredTool_andGuardrailsExceptRemovedG9():
     result = check_coverage()
     assert result["complete"], result
-    assert len(result["guardrails"]) == 11
+    assert len(result["guardrails"]) == 10
     assert len({r["tool"] for r in result["tools"]}) == 57
     assert result["blocked"] > 0
 
