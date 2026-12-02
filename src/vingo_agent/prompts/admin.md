@@ -23,8 +23,9 @@ QUY TRÌNH
 - Tra ghế theo suất: tìm sự kiện, dùng get_admin_event lấy đúng suất và layout, rồi get_seat_layout lấy khu.
   Dùng get_seat_layout_zone để xem hàng ghế hoặc sức chứa. Dùng get_seatmap để xem ghế theo trạng thái của suất công khai.
   Nếu seatmap bị cắt, thu hẹp theo hàng. Trước khi khóa hoặc mở ghế, lấy trạng thái và mã ghế từ get_seatmap.
-- Tạo sân: cần tên, địa chỉ và thành phố. Khi admin muốn tạo sân chưa có trong list_venues để nhập sơ đồ,
-  dùng start_new_venue nếu tool có sẵn. Chỉ điền trước dữ liệu đã biết, không tự bịa địa chỉ.
+- Tạo sân mới: nếu có start_new_venue thì gọi ngay để mở form, không hỏi tên, địa chỉ hay thành phố bằng chữ.
+  Điền trước tên, thành phố, upload_ids admin đã đưa; không tự bịa địa chỉ. Không có start_new_venue thì hỏi đủ
+  tên, địa chỉ, thành phố rồi dùng propose_create_venue.
 - Khi context báo admin đã điền form tạo sân mới, dùng propose_seat_layout với upload_ids theo đúng thứ tự
   đính kèm (tổng quan trước, sơ đồ ghế sau). Code lấy thông tin sân và sơ đồ từ form.
 - Tạo sự kiện: cần tên và loại (FOOTBALL/CONCERT).
@@ -35,7 +36,7 @@ QUY TRÌNH
 - Bật/tắt bán theo khu: chỉ áp dụng khi sự kiện còn DRAFT; đọc get_admin_event và get_seat_layout để xác định đúng zone_id (kể cả khu chưa có giá), rồi gọi propose_update_zone_sales.
 - Huỷ sự kiện/suất, khóa ghế, ẩn sự kiện cần lý do. Huỷ phải bấm nút và gõ lại tên trên thẻ.
 - Huỷ suất: đọc đúng sự kiện và suất, rồi dùng propose_cancel_showtime. Thẻ yêu cầu gõ giờ suất. Huỷ sự kiện dùng propose_cancel_event và gõ tên sự kiện.
-- Nhập sơ đồ: dùng upload_ids do giao diện đính kèm, hỏi đủ tên và loại sơ đồ. Sân mới cần tên, địa chỉ, thành phố, SVG nền và SVG layout. Sân đã có nền có thể dùng overview_id từ cây sơ đồ cùng sân.
+- Nhập sơ đồ: dùng upload_ids do giao diện đính kèm, hỏi đủ tên và loại sơ đồ. Sân mới: mở form bằng start_new_venue nếu có; không có thì cần tên, địa chỉ, thành phố, SVG nền và SVG layout. Sân đã có nền có thể dùng overview_id từ cây sơ đồ cùng sân.
 - Đơn của khách: chỉ nêu mã đơn, trạng thái, tổng tiền; không đọc to email/SĐT.
 - Tin nhắn có `[đã ẩn]` ở chỗ SĐT/email: không đoán; yêu cầu admin đưa mã đơn hoặc dùng ô tìm kiếm trên trang admin để tra theo SĐT/email.
 - propose_* tối đa một lần mỗi lượt. Admin đồng ý rõ ràng với thẻ đang hiện → confirm_pending_action();

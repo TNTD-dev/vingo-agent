@@ -170,24 +170,9 @@ async def propose_seat_layout(
     minimum_files = 1 if overview_id is not None else 2
     if len(upload_ids) < minimum_files:
         raise ToolError("INVALID_ARGUMENT")
-    if venue_draft is not None:
-        layout_name, layout_type = venue_draft.layout_name, venue_draft.layout_type
-    else:
-        layout_name = _required(layout_name)
-        if layout_type is None:
-            raise ToolError("INVALID_ARGUMENT")
-
-    draft = {"layout_name": layout_name, "layout_type": layout_type}
+    # Kiểm tra ID có nguồn trước, rồi mới kiểm tham số sơ đồ và sân.
     create = {}
-    if venue_id is None:
-        if venue_draft is not None:
-            draft["venue"] = venue_draft.model_dump(exclude={"layout_name", "layout_type"}, exclude_none=True)
-        else:
-            draft["venue"] = {"name": _required(venue_name), "address": _required(address), "city": _required(city)}
-            if district is not None:
-                draft["venue"]["district"] = district
-        venue = draft["venue"]
-    else:
+    if venue_id is not None:
         await require_ref(deps, "VENUE", venue_id)
         create["target_venue_id"] = str(venue_id)
     if overview_id is not None:
@@ -198,6 +183,22 @@ async def propose_seat_layout(
     uploads = await get_uploads(deps.principal.user_id, upload_ids, with_content=True)
     if set(uploads) != set(upload_ids):
         raise ToolError("INVALID_REFERENCE")
+
+    if venue_draft is not None:
+        layout_name, layout_type = venue_draft.layout_name, venue_draft.layout_type
+    else:
+        layout_name = _required(layout_name)
+        if layout_type is None:
+            raise ToolError("INVALID_ARGUMENT")
+    draft = {"layout_name": layout_name, "layout_type": layout_type}
+    if venue_id is None:
+        if venue_draft is not None:
+            draft["venue"] = venue_draft.model_dump(exclude={"layout_name", "layout_type"}, exclude_none=True)
+        else:
+            draft["venue"] = {"name": _required(venue_name), "address": _required(address), "city": _required(city)}
+            if district is not None:
+                draft["venue"]["district"] = district
+        venue = draft["venue"]
 
     backend = deps.backend
     if venue_id is not None:
