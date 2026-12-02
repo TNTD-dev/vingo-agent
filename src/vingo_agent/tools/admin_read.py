@@ -504,6 +504,7 @@ def project_reporting(operation: str, raw: dict, requested: dict) -> dict:
         raise ToolError("INVALID_TOOL_RESULT")
     return {
         **_reporting_metadata(raw, requested, dashboard=True),
+        "group_by": requested["group_by"],
         "current": _reporting_kpis(raw.get("current")),
         "previous": _reporting_kpis(raw.get("previous")),
         "on_sale_showtimes": _reporting_number(raw.get("on_sale_showtimes"), integer=True),

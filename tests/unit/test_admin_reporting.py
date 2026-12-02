@@ -120,6 +120,17 @@ async def test_dashboard_keepsBackendTotalsAndBothSeries_withoutSummingPoints(ct
     block = build_block("getAdminDashboard", result["data"], role="ADMIN").model_dump(mode="json")
     assert block["value"] == 5_000_000 and block["series"][0]["value"] == 300_000
     assert block["metric"] == "revenue" and block["unit"] == "VND"
+    keys = [f"2026-11-{day:02d}" for day in range(1, 31)] if group_by == "day" else ["2026-11"]
+    assert block["series"] == [{"key": key, "label": key, "value": 300_000 if key == keys[0] else 0} for key in keys]
+    assert block["alternates"] == [
+        {
+            "metric": "tickets_sold",
+            "unit": "tickets",
+            "value": 20,
+            "series": [{"key": key, "label": key, "value": 3 if key == keys[0] else 0} for key in keys],
+        }
+    ]
+    assert len(result["data"]["tickets"]["series"]) == len(result["data"]["revenue"]["series"]) == 1
     assert block["from"] == WINDOW["from"] and "from_" not in block
     assert block["computed_at"] == datetime.fromisoformat(COMPUTED).isoformat().replace("+00:00", "Z")
 
@@ -252,13 +263,26 @@ async def test_dashboard_mismatchedMetadata_isRejected(ctx, field, value):
     assert (await get_admin_dashboard(ctx, START, END))["error"]["code"] == "INVALID_TOOL_RESULT"
 
 
-async def test_dashboard_emptySeries_isNotReplacedWithInventedValues(ctx):
-    raw = dashboard_result()
+async def test_dashboard_emptyMonthlySeries_fillsLocalMonthsOnlyInBlock(ctx):
+    start = datetime.fromisoformat("2026-09-30T17:00:00+00:00")
+    end = END.astimezone(UTC)
+    raw = dashboard_result("month")
+    window = {"from": start.isoformat(), "to": end.isoformat()}
+    raw.update(window)
+    for field in ("revenue", "tickets"):
+        raw[field]["filters"].update(window)
     raw["revenue"]["series"] = raw["tickets"]["series"] = []
     ctx.deps.backend.read.return_value = raw
-    result = await get_admin_dashboard(ctx, START, END)
+    result = await get_admin_dashboard(ctx, start, end, "month")
     assert result["ok"] is True
-    assert build_block("getAdminDashboard", result["data"], role="ADMIN").series == []
+    data = result["data"]
+    card = build_block("getAdminDashboard", data, role="ADMIN")
+    assert (
+        card.series
+        == card.alternates[0].series
+        == [{"key": key, "label": key, "value": 0} for key in ("2026-10", "2026-11")]
+    )
+    assert data["revenue"]["series"] == data["tickets"]["series"] == []
 
 
 async def test_listMetrics_isLocalFreshWithWindowAndExplicitCatalogTimestamp(ctx):
@@ -292,6 +316,7 @@ async def test_metric_card_preservesIntegerVndAndWireFieldNames(ctx):
     result = await query_metric(ctx, "revenue", START, END)
     card = build_block("queryMetric", result["data"], role="ADMIN")
     dumped = card.model_dump(mode="json")
+    assert dumped["series"] is None and "alternates" not in dumped
     assert type(dumped["value"]) is int and dumped["value"] == amount
     assert dumped["from"] == WINDOW["from"] and "from_" not in dumped
     # Giữ tương thích caller cũ đang truyền from_ trong Python.

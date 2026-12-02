@@ -1,6 +1,8 @@
 """Dựng block từ kết quả đã lọc (V2.3 mục 3.3). Cùng loại block trong một turn thì giữ cái mới nhất."""
 
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
 
@@ -258,16 +260,36 @@ def build_venue_import_preview(
         raise ToolError("INVALID_TOOL_RESULT") from None
 
 
+def _dashboard_keys(data: dict) -> list[str]:
+    zone = ZoneInfo(data["timezone"])
+    start, end = (datetime.fromisoformat(data[key]).astimezone(zone) for key in ("from", "to"))
+    # Khoảng [from, to) chỉ chứa ngày cuối nếu còn thời gian trước mốc to trong ngày đó.
+    last = (end - timedelta(microseconds=1)).date()
+    days = (start.date() + timedelta(days=i) for i in range((last - start.date()).days + 1))
+    if data["group_by"] == "month":
+        return list(dict.fromkeys(day.isoformat()[:7] for day in days))
+    return [day.isoformat() for day in days]
+
+
+def _dashboard_metric(data: dict, field: str, keys: list[str]) -> dict:
+    metric = data[field]
+    values = {point["key"]: point["value"] for point in metric["series"]}
+    return {
+        "metric": metric["metric"],
+        "unit": metric["unit"],
+        "value": data["current"][metric["metric"]],
+        "series": [{"key": key, "label": key, "value": values.get(key, 0)} for key in keys],
+    }
+
+
 def _reporting_card(operation: str, data: dict) -> dict:
-    """Một StatCards theo schema hiện có; dashboard hiện doanh thu, số vé giữ trong tool result."""
     metadata = {key: data[key] for key in ("from", "to", "timezone", "computed_at")}
     if operation == "getAdminDashboard":
+        keys = _dashboard_keys(data)
         return {
             **metadata,
-            "metric": "revenue",
-            "unit": "VND",
-            "value": data["current"]["revenue"],
-            "series": data["revenue"]["series"],
+            **_dashboard_metric(data, "revenue", keys),
+            "alternates": [_dashboard_metric(data, "tickets", keys)],
         }
     return {**metadata, "metric": data["metric"], "unit": data["unit"], "value": data["value"]}
 
