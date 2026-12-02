@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from vingo_agent.api.auth import Principal
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.persistence import repositories
-from vingo_agent.schemas.chat import VenueDraft, VisibleAction
+from vingo_agent.schemas.chat import EventDraft, PricingDraft, ShowtimeDraft, VenueDraft, VisibleAction
 
 ResourceType = Literal[
     "EVENT",
@@ -54,6 +54,9 @@ class TurnDeps:
     admin_ticket_codes: dict[UUID, str] = field(default_factory=dict)
     zone_price_preview: tuple[str, list[dict], str | None, dict] | None = None
     venue_draft: VenueDraft | None = None
+    event_draft: EventDraft | None = None
+    showtime_draft: ShowtimeDraft | None = None
+    pricing_draft: PricingDraft | None = None
     message_upload_ids: tuple[UUID, ...] = ()
 
 

@@ -16,6 +16,7 @@ from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 from vingo_agent.actions import proposals as pending
 from vingo_agent.actions.proposals import Operation
 from vingo_agent.actions.specs.admin_updates import FOOTBALL_FIELDS, SHOWTIME_TIMES, read_target, snapshot, venue_city
+from vingo_agent.actions.specs.admin_workflows import read_event
 from vingo_agent.config import get_settings
 from vingo_agent.persistence import repositories as repo
 from vingo_agent.schemas.blocks import ConfirmAction
@@ -33,6 +34,7 @@ from vingo_agent.tools.catalog import (
     timestamp,
     zone_price_body,
 )
+from vingo_agent.tools.event_checks import publish_checks
 
 SeatIdList = Annotated[list[UUID], Field(min_length=1, max_length=200)]
 
@@ -376,8 +378,8 @@ async def propose_create_venue(
 @_admin_proposal(Operation.CREATE_EVENT)
 async def propose_create_event(
     ctx: RunContext[TurnDeps],
-    title: Annotated[str, Field(min_length=1, max_length=200)],
-    category: Literal["FOOTBALL", "CONCERT"],
+    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
+    category: Literal["FOOTBALL", "CONCERT"] | None = None,
     description: Annotated[str, Field(max_length=2000)] | None = None,
     max_tickets_per_order: Annotated[int, Field(strict=True, ge=1, le=20)] | None = None,
     seat_layout_id: UUID | None = None,
@@ -388,11 +390,16 @@ async def propose_create_event(
     poster_mobile_url: AnyHttpUrl | None = None,
     poster_desktop_url: AnyHttpUrl | None = None,
 ) -> dict:
-    """Đề xuất tạo sự kiện DRAFT. Poster dùng URL HTTP(S) do Admin cung cấp. → createEvent"""
-    if not title.strip():
-        raise ToolError("INVALID_ARGUMENT")
+    """Đề xuất tạo sự kiện DRAFT. Nếu admin đã điền form thì gọi không cần tham số.
+    Poster dùng URL HTTP(S). → createEvent"""
+    draft = getattr(ctx.deps, "event_draft", None)
+    if draft is not None:
+        body = draft.model_dump(mode="json", exclude_none=True)
+        return None, body, body
     if seat_layout_id is not None:
         await require_ref(ctx.deps, "LAYOUT", seat_layout_id)
+    if title is None or category is None or not title.strip():
+        raise ToolError("INVALID_ARGUMENT")
     fields = {
         "title": title.strip(),
         "category": category,
@@ -413,23 +420,41 @@ async def propose_create_event(
 @_admin_proposal(Operation.CREATE_SHOWTIME)
 async def propose_create_showtime(
     ctx: RunContext[TurnDeps],
-    event_id: UUID,
-    layout_id: UUID,
-    starts_at: AwareDatetime,
-    ends_at: AwareDatetime,
-    sale_opens_at: AwareDatetime,
-    sale_closes_at: AwareDatetime,
+    event_id: UUID | None = None,
+    layout_id: UUID | None = None,
+    starts_at: AwareDatetime | None = None,
+    ends_at: AwareDatetime | None = None,
+    sale_opens_at: AwareDatetime | None = None,
+    sale_closes_at: AwareDatetime | None = None,
 ) -> dict:
-    """Đề xuất tạo suất; cần sale_opens_at < sale_closes_at ≤ starts_at < ends_at, layout PUBLISHED. → createShowtime"""
+    """Đề xuất tạo suất. Nếu admin đã điền form thì gọi không cần tham số.
+    Nếu chưa, cần sale_opens_at < sale_closes_at ≤ starts_at < ends_at và layout PUBLISHED. → createShowtime"""
+    deps = ctx.deps
+    draft = getattr(deps, "showtime_draft", None)
+    if draft is not None:
+        event_id = draft.event_id
+        event = await read_event(deps.backend, str(event_id))
+        if event.get("status") == "CANCELLED":
+            raise ToolError("EVENT_LOCKED")
+        layout_id = event.get("seat_layout_id")
+        if not layout_id:
+            raise ToolError("VALIDATION_ERROR")
+        starts_at, ends_at = draft.starts_at, draft.ends_at
+        sale_opens_at, sale_closes_at = draft.sale_opens_at, draft.sale_closes_at
+    if event_id is None or layout_id is None:
+        raise ToolError("INVALID_ARGUMENT")
     times = (sale_opens_at, sale_closes_at, starts_at, ends_at)
-    if any(value.utcoffset() is None for value in times):
+    complete = all(value is not None and value.utcoffset() is not None for value in times)
+    if complete:
+        opens, closes, starts, ends = (value.astimezone(UTC) for value in times)
+        if not opens < closes <= starts < ends:
+            raise ToolError("INVALID_ARGUMENT")
+    if draft is None:
+        await require_ref(deps, "EVENT", event_id)
+        await require_ref(deps, "LAYOUT", layout_id)
+    if not complete:
         raise ToolError("INVALID_ARGUMENT")
-    opens, closes, starts, ends = (value.astimezone(UTC) for value in times)
-    if not opens < closes <= starts < ends:
-        raise ToolError("INVALID_ARGUMENT")
-    await require_ref(ctx.deps, "EVENT", event_id)
-    await require_ref(ctx.deps, "LAYOUT", layout_id)
-    layout = await ctx.deps.backend.read("getSeatLayout", path={"layout_id": str(layout_id)})
+    layout = await deps.backend.read("getSeatLayout", path={"layout_id": str(layout_id)})
     if layout.get("id") != str(layout_id):
         raise ToolError("INVALID_TOOL_RESULT")
     # Backend hiện chỉ trả phiên bản đã công bố; nháp nằm trong phiên import.
@@ -448,18 +473,18 @@ async def propose_create_showtime(
 
 @_admin_proposal(Operation.PUBLISH_EVENT)
 async def propose_publish_event(ctx: RunContext[TurnDeps], event_id: UUID) -> dict:
-    """Đề xuất công bố sự kiện DRAFT. → publishEvent"""
+    """Kiểm tra điều kiện và đề xuất công bố sự kiện DRAFT. → publishEvent"""
     await require_ref(ctx.deps, "EVENT", event_id)
-    path = {"event_id": str(event_id)}
-    event = await ctx.deps.backend.read("getAdminEvent", path=path)
-    status = event.get("status")
-    if status not in ("DRAFT", "PUBLISHED", "CANCELLED"):
-        raise ToolError("INVALID_TOOL_RESULT")
-    if status != "DRAFT":
-        raise ToolError("EVENT_LOCKED")
-    title = event.get("title")
-    display = {**path, "title": title} if isinstance(title, str) else path
-    return path, None, display
+    check = await publish_checks(ctx.deps.backend, str(event_id))
+    if any(item.state == "FAIL" for item in check.checks):
+        ctx.deps.blocks.append(check)
+        raise ToolError("EVENT_INCOMPLETE")
+    display = check.model_dump(mode="json", exclude={"type"})
+    display["note"] = (
+        "Sau khi công bố, người mua thấy sự kiện ngay. Loại sự kiện, sơ đồ và bật/tắt bán theo khu sẽ khoá; "
+        "giá vẫn sửa được."
+    )
+    return {"event_id": str(event_id)}, None, display
 
 
 async def _seat_payload(deps: TurnDeps, showtime_id: UUID, seat_ids: SeatIdList) -> tuple[dict, dict]:

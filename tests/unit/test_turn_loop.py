@@ -832,3 +832,45 @@ async def test_adminListTool_streamsOneBlock_whenToolAlreadyAddedIt(turn_env, mo
     blocks = [e.payload for e in events if e.type == "block"]
     assert [block["type"] for block in blocks] == ["AdminTable"]
     assert len(blocks[0]["payload"]["rows"]) == 1
+
+
+async def test_publishCheck_streamsWhenProposalReturnsEventIncomplete(turn_env, monkeypatch, respx_mock):
+    from pydantic_ai.models.function import DeltaToolCall
+
+    buyer, cid, _, mocks = turn_env
+    admin = Principal(buyer.user_id, Role.ADMIN, "session-secret")
+    mocks["get_conversation"].return_value["role"] = "ADMIN"
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    event_id = str(uuid4())
+    settings = get_settings()
+    respx_mock.get(f"{settings.backend_url}/admin/events/{event_id}").respond(
+        json={
+            "id": event_id,
+            "status": "DRAFT",
+            "category": "CONCERT",
+            "title": "Demo",
+            "showtimes": [],
+            "price_tiers": [],
+            "zone_prices": [],
+        }
+    )
+
+    async def respond(messages, info):
+        returns = [part for message in messages for part in message.parts if part.part_kind == "tool-return"]
+        if returns:
+            assert returns[-1].content["error"]["code"] == "EVENT_INCOMPLETE"
+            yield "Xem điều kiện còn thiếu trên thẻ."
+        else:
+            yield {
+                0: DeltaToolCall(
+                    name="propose_publish_event", json_args=json.dumps({"event_id": event_id}), tool_call_id="publish"
+                )
+            }
+
+    monkeypatch.setattr(o, "build_model", lambda *_: FunctionModel(stream_function=respond))
+    req = SendMessageRequest(command_id=uuid4(), text="Công bố sự kiện")
+    events = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=admin)]
+    assert events[-1].type == "turn.completed"
+    assert [event.payload["type"] for event in events if event.type == "block"] == ["PublishCheck"]
+    saved = mocks["transition_turn"].await_args.kwargs["final_text_and_blocks"]["blocks"]
+    assert [block["type"] for block in saved] == ["PublishCheck"]

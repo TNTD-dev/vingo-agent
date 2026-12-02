@@ -55,8 +55,8 @@ def catalog_change_rows(display: dict) -> list[schema.ConfirmRow]:
         if item is None:
             return None
         names = display["tier_names"]
-        tier_id = item["price_tier_id"]
-        name = names.get(tier_id, tier_id)
+        tier_id = item.get("price_tier_id")
+        name = item.get("tier_name") or names.get(tier_id, tier_id)
         return f"{item['display_name']} · {name}" if item.get("display_name") else name
 
     rows = []
@@ -69,16 +69,33 @@ def catalog_change_rows(display: dict) -> list[schema.ConfirmRow]:
             key = "id" if is_tier else "zone_id"
             render = tier if is_tier else zone
             old, new = keyed(before, key), keyed(after, key)
-            zones = {item["zone_id"]: item["zone_name"] for item in display.get("preview", {}).get("zones", [])}
+            zones = display.get(
+                "zone_names",
+                {item["zone_id"]: item["zone_name"] for item in display.get("preview", {}).get("zones", [])},
+            )
             for identifier in dict.fromkeys((*old, *new)):
                 original, proposed = render(old.get(identifier)), render(new.get(identifier))
                 if original != proposed:
                     index = len(rows) + 1
                     label = f"Hạng vé {index}" if is_tier else f"Khu {index} · {zones.get(identifier, identifier)}"
                     rows.append(row(label, original, proposed))
+        elif field == "disabled_zone_ids":
+            labels = display["zone_names"]
+            for identifier in sorted(set(before) ^ set(after)):
+                rows.append(
+                    row(
+                        f"Khu {labels.get(identifier, identifier)}",
+                        "Không bán" if identifier in before else "Bật bán",
+                        "Không bán" if identifier in after else "Bật bán",
+                    )
+                )
         else:
             rows.append(row(_CATALOG_CHANGE_LABELS[field], before, after))
-    if "preview" in display:
+    if "estimated_skus" in display.get("summary", {}):
+        rows.append(
+            schema.ConfirmRow(label="SKU dự kiến theo số khu bật bán", value=str(display["summary"]["estimated_skus"]))
+        )
+    elif "preview" in display:
         rows.append(schema.ConfirmRow(label="Tổng SKU sau cập nhật", value=str(display["preview"]["total_sku_count"])))
     return rows or [schema.ConfirmRow(label="Trước và sau", value="Cấu hình giữ nguyên")]
 

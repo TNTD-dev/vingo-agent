@@ -29,6 +29,7 @@ class Operation(StrEnum):
     CANCEL_SHOWTIME = "CANCEL_SHOWTIME"
     SEAT_LAYOUT = "SEAT_LAYOUT"
     UPDATE_EVENT_VISIBILITY = "UPDATE_EVENT_VISIBILITY"
+    UPDATE_EVENT_PRICING = "UPDATE_EVENT_PRICING"
     UPDATE_ZONE_SALES = "UPDATE_ZONE_SALES"
 
 
@@ -55,6 +56,7 @@ BACKEND_OPERATION: dict[Operation, str] = {
     Operation.CANCEL_SHOWTIME: "cancelShowtime",
     Operation.SEAT_LAYOUT: "completeVenueImport",
     Operation.UPDATE_EVENT_VISIBILITY: "updateEventVisibility",
+    Operation.UPDATE_EVENT_PRICING: "putPriceTiers",
     Operation.UPDATE_ZONE_SALES: "updateZoneSales",
 }
 
@@ -65,6 +67,7 @@ ADMIN_WORKFLOWS = frozenset(
         Operation.SEAT_LAYOUT,
         Operation.UPDATE_EVENT_VISIBILITY,
         Operation.UPDATE_ZONE_SALES,
+        Operation.UPDATE_EVENT_PRICING,
     }
 )
 NEEDS_BUYER_FORM = frozenset({Operation.CREATE_PAYMENT})

@@ -31,6 +31,8 @@ async def confirm_pending_action(ctx: RunContext[TurnDeps]) -> dict:
     )
     deps.blocks.extend(blocks)
     data = {"status": outcome[0]}
+    if "completed_steps" in outcome[2]:
+        data["completed_steps"] = outcome[2]["completed_steps"]
     if outcome[1]:
         data["code"] = outcome[1]
     return ok("confirm_pending_action", data, observed_at=datetime.now(UTC))

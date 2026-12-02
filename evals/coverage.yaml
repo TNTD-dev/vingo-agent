@@ -538,6 +538,30 @@ tools:
   - tests/integration/test_actions.py::test_textReject_andTextFormPhraseCannotWrite
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
+- role: ADMIN
+  tool: start_new_event
+  valid:
+  - tests/unit/test_event_workflows.py::test_startNewEvent_loadsSelectedLayout_andRejectsUnknownRef
+  error:
+  - tests/unit/test_event_workflows.py::test_startNewEvent_loadsSelectedLayout_andRejectsUnknownRef
+- role: ADMIN
+  tool: start_new_showtime
+  valid:
+  - tests/unit/test_event_workflows.py::test_startNewShowtime_suggestsRelativeTimes_onlyFromStart
+  error:
+  - tests/unit/test_event_workflows.py::test_startNewShowtime_suggestsRelativeTimes_onlyFromStart
+- role: ADMIN
+  tool: start_event_pricing
+  valid:
+  - tests/unit/test_event_workflows.py::test_startEventPricing_mergesSuggestions_andValidatesZones
+  error:
+  - tests/unit/test_event_workflows.py::test_startEventPricing_mergesSuggestions_andValidatesZones
+- role: ADMIN
+  tool: propose_event_pricing
+  valid:
+  - tests/unit/test_event_workflows.py::test_eventPricing_execution_ordersWrites_mapsNewTier_andReportsPartialResult
+  error:
+  - tests/unit/test_event_workflows.py::test_proposeEventPricing_requiresMatchingDraft_andLocksPublishedSales
 guardrails:
   G1:
     allow:

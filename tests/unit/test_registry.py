@@ -84,16 +84,23 @@ def test_startNewVenue_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
 
     monkeypatch.delenv("AGENT_ADMIN_WORKFLOWS_ENABLED", raising=False)
     get_settings.cache_clear()
-    assert "start_new_venue" not in tools_for(Role.ADMIN)
-    assert "start_new_venue" not in tools_for(Role.BUYER)
+    workflow_tools = {
+        "start_new_venue",
+        "start_new_event",
+        "start_new_showtime",
+        "start_event_pricing",
+        "propose_event_pricing",
+    }
+    assert workflow_tools.isdisjoint(tools_for(Role.ADMIN))
+    assert workflow_tools.isdisjoint(tools_for(Role.BUYER))
 
     monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
     get_settings.cache_clear()
     try:
         admin = tools_for(Role.ADMIN)
         buyer = tools_for(Role.BUYER)
-        assert "start_new_venue" in admin and "start_new_venue" not in buyer
-        assert len(admin) == 39
-        assert len(admin.keys() | buyer.keys()) == 53
+        assert workflow_tools <= admin.keys() and workflow_tools.isdisjoint(buyer)
+        assert len(admin) == 43
+        assert len(admin.keys() | buyer.keys()) == 57
     finally:
         get_settings.cache_clear()

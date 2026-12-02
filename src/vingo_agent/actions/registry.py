@@ -38,6 +38,7 @@ class OperationSpec:
     lookup_mode: LookupMode = LookupMode.NONE
     # READ trả kết quả đã lọc (có thể kèm block web), hoặc None khi chưa có bằng chứng.
     lookup: Callable[..., Awaitable[dict | tuple[dict, list] | None]] | None = None
+    execute_steps: Callable[..., Awaitable[tuple[str, str | None, dict]]] | None = None
     check_before: Callable[..., Awaitable[bool]] | None = None
     # Sau lỗi mạng: dict = đã áp dụng, True = còn snapshot cũ và được gửi lại, None = chưa rõ.
     reconcile_retry: Callable[..., Awaitable[dict | bool | None]] | None = None

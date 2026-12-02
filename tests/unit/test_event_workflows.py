@@ -1,0 +1,364 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from vingo_agent.actions import execution
+from vingo_agent.actions import proposals as pending
+from vingo_agent.actions.confirm import result_blocks
+from vingo_agent.agents.registry import tools_for
+from vingo_agent.api.auth import Principal
+from vingo_agent.config import get_settings
+from vingo_agent.guardrails.tool import guarded_tool
+from vingo_agent.schemas.chat import Role, SendMessageRequest
+from vingo_agent.tools import base, proposals
+
+TIMES = {
+    "sale_opens_at": "2030-12-07T02:00:00Z",
+    "sale_closes_at": "2030-12-12T10:00:00Z",
+    "starts_at": "2030-12-12T12:00:00Z",
+    "ends_at": "2030-12-12T14:00:00Z",
+}
+EVENT = {
+    "title": "Trận đấu",
+    "category": "FOOTBALL",
+    "home_team": "A",
+    "away_team": "B",
+    "seat_layout_id": str(uuid4()),
+}
+
+
+def message(**draft):
+    return SendMessageRequest(command_id=uuid4(), text="Gửi form", **draft)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d["event_draft"].update(title=" "),
+        lambda d: d["event_draft"].pop("seat_layout_id"),
+        lambda d: d["event_draft"].update(home_team=None),
+        lambda d: d["event_draft"].update(max_tickets_per_order=True),
+        lambda d: d["showtime_draft"].update(starts_at="2030-12-12T12:00:00"),
+        lambda d: d["showtime_draft"].update(starts_at=1923307200),
+        lambda d: d["showtime_draft"].update(sale_closes_at=d["showtime_draft"]["ends_at"]),
+        lambda d: d["pricing_draft"]["tiers"][0].update(price=0),
+        lambda d: d["pricing_draft"]["tiers"][0].update(price=-1),
+        lambda d: d["pricing_draft"]["tiers"][0].update(price="100"),
+        lambda d: d["pricing_draft"]["tiers"].append({"name": " VIP ", "price": 100}),
+        lambda d: d["pricing_draft"]["zones"][0].update(tier_name="NO_SUCH_TIER"),
+        lambda d: d["pricing_draft"]["zones"].extend(d["pricing_draft"]["zones"][:1]),
+    ],
+)
+def test_eventDrafts_rejectInvalidFields_andMultipleDrafts(mutate):
+    drafts = {
+        "event_draft": EVENT.copy(),
+        "showtime_draft": {"event_id": str(uuid4()), **TIMES},
+        "pricing_draft": {
+            "event_id": str(uuid4()),
+            "tiers": [{"name": "VIP", "price": 100}],
+            "zones": [{"zone_id": str(uuid4()), "tier_name": "VIP"}],
+        },
+    }
+    with pytest.raises(ValidationError, match="Mỗi tin nhắn"):
+        message(**drafts)
+    mutate(drafts)
+    for name, draft in drafts.items():
+        try:
+            message(**{name: draft})
+        except ValidationError:
+            break
+    else:
+        pytest.fail("Draft không hợp lệ đã được chấp nhận")
+
+
+@pytest.fixture
+def setup_event(monkeypatch):
+    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
+    get_settings.cache_clear()
+    create = AsyncMock(return_value=(uuid4(), 1))
+    monkeypatch.setattr(pending, "create", create)
+    known = AsyncMock(return_value=True)
+    monkeypatch.setattr(base.repositories, "has_ref", known)
+    zones = [
+        {"id": str(uuid4()), "code": code, "label": f"Khu {code}", "kind": "SEATED", "capacity": 10} for code in "ABC"
+    ]
+    venue = {"id": str(uuid4()), "name": "Pleiku"}
+    layout = {"id": str(uuid4()), "name": "Sơ đồ", "venue_id": venue["id"], "layout_type": "FOOTBALL", "zones": zones}
+    event = {
+        "id": str(uuid4()),
+        "title": "Trận đấu",
+        "category": "FOOTBALL",
+        "status": "DRAFT",
+        "seat_layout_id": layout["id"],
+        "venue": venue,
+        "showtimes": [],
+        "price_tiers": [{"id": str(uuid4()), "name": "Vip", "price": 100}],
+        "zone_prices": [],
+        "disabled_zone_ids": [],
+    }
+    backend = AsyncMock()
+
+    async def read(operation, **kwargs):
+        return {
+            "getAdminEvent": event,
+            "getSeatLayout": layout,
+            "getAdminVenue": venue,
+            "previewZonePrices": {"event_id": event["id"], "zones": [], "total_sku_count": 10},
+        }[operation]
+
+    backend.read.side_effect = read
+    ctx = SimpleNamespace(deps=base.TurnDeps(Principal(uuid4(), Role.ADMIN, "token"), uuid4(), uuid4(), backend))
+    yield SimpleNamespace(
+        ctx=ctx,
+        create=create,
+        known=known,
+        event=event,
+        layout=layout,
+        zones=zones,
+        backend=backend,
+        event_id=event["id"],
+        tools=tools_for(Role.ADMIN),
+    )
+    get_settings.cache_clear()
+
+
+async def test_createEvent_usesOnlyDraftBody(setup_event):
+    e = setup_event
+    e.ctx.deps.event_draft = message(event_draft=EVENT | {"poster_mobile_url": "https://example.com/a.png"}).event_draft
+    result = await proposals.propose_create_event(e.ctx, "Tên sai", "CONCERT", league="Sai", seat_layout_id=uuid4())
+    assert result["ok"]
+    assert e.create.call_args.kwargs["payload"]["body"] == EVENT | {"poster_mobile_url": "https://example.com/a.png"}
+    e.backend.write.assert_not_called()
+
+
+async def test_createShowtime_usesDraftEventTimesAndEventLayout(setup_event):
+    e = setup_event
+    e.ctx.deps.showtime_draft = message(showtime_draft={"event_id": e.event_id, **TIMES}).showtime_draft
+    result = await proposals.propose_create_showtime(e.ctx, uuid4(), uuid4(), *[datetime.now(UTC)] * 4)
+    assert result["ok"]
+    assert e.create.call_args.kwargs["payload"] == {
+        "path": {"event_id": e.event_id},
+        "body": {
+            **{key: value.replace("Z", "+00:00") for key, value in TIMES.items()},
+            "seat_layout_id": e.layout["id"],
+        },
+    }
+    e.backend.write.assert_not_called()
+
+
+async def test_startNewEvent_loadsSelectedLayout_andRejectsUnknownRef(setup_event):
+    e = setup_event
+    tool = guarded_tool("start_new_event", e.tools["start_new_event"])
+    assert (await tool.function(e.ctx, seat_layout_id=e.layout["id"], title="Đã biết"))["ok"]
+    block = e.ctx.deps.blocks[0].model_dump(mode="json")
+    assert block["layout"] == {
+        "layout_id": e.layout["id"],
+        "venue_id": e.layout["venue_id"],
+        "venue_name": "Pleiku",
+        "layout_name": "Sơ đồ",
+        "layout_type": "FOOTBALL",
+        "zone_count": 3,
+    }
+    assert block["prefill"] == {"seat_layout_id": e.layout["id"], "title": "Đã biết"}
+    e.known.return_value = False
+    assert (await tool.function(e.ctx, seat_layout_id=e.layout["id"]))["error"]["code"] == "INVALID_REFERENCE"
+    e.backend.write.assert_not_called()
+
+
+@pytest.mark.parametrize("category,hours", [("FOOTBALL", 2), ("CONCERT", 3)])
+async def test_startNewShowtime_suggestsRelativeTimes_onlyFromStart(setup_event, category, hours):
+    e = setup_event
+    e.event["category"] = e.layout["layout_type"] = category
+    tool = guarded_tool("start_new_showtime", e.tools["start_new_showtime"])
+    assert (await tool.function(e.ctx, event_id=e.event_id, starts_at=TIMES["starts_at"]))["ok"]
+    prefill = e.ctx.deps.blocks[-1].prefill
+    assert prefill.ends_at == prefill.starts_at + timedelta(hours=hours)
+    assert prefill.sale_closes_at == prefill.starts_at - timedelta(hours=2)
+    assert prefill.sale_opens_at is None
+    assert (await tool.function(e.ctx, event_id=e.event_id))["ok"]
+    assert e.ctx.deps.blocks[-1].prefill.model_dump() == {}
+    e.event["status"] = "CANCELLED"
+    assert (await tool.function(e.ctx, event_id=e.event_id))["error"]["code"] == "EVENT_LOCKED"
+    e.backend.write.assert_not_called()
+
+
+async def test_startEventPricing_mergesSuggestions_andValidatesZones(setup_event):
+    e = setup_event
+    tool = guarded_tool("start_event_pricing", e.tools["start_event_pricing"])
+    result = await tool.function(
+        e.ctx,
+        event_id=e.event_id,
+        tiers=[{"name": "Vip", "price": 300}, {"name": "Regular", "price": 150}],
+        assignments=[{"zone_code": "A", "tier_name": "Regular"}],
+        disabled_zone_codes=["C"],
+    )
+    assert result["ok"]
+    block = e.ctx.deps.blocks[0].model_dump(mode="json")
+    assert [(t["price_tier_id"], t["price"], t["color"], t["suggested"]) for t in block["tiers"]] == [
+        (e.event["price_tiers"][0]["id"], 300, "#E4572E", True),
+        (None, 150, "#F2B134", True),
+    ]
+    assert [(z["tier_name"], z["sales_enabled"], z["suggested"]) for z in block["zones"]] == [
+        ("Regular", True, True),
+        (None, True, False),
+        (None, False, True),
+    ]
+    assert (await tool.function(e.ctx, event_id=e.event_id, disabled_zone_codes=["D"]))["error"][
+        "code"
+    ] == "INVALID_ARGUMENT"
+    e.backend.write.assert_not_called()
+
+
+def pricing_draft(e):
+    return message(
+        pricing_draft={
+            "event_id": e.event_id,
+            "tiers": [{"name": "Vip", "price": 100}, {"name": "Regular", "price": 200}],
+            "zones": [
+                {"zone_id": zone["id"], "tier_name": name}
+                for zone, name in zip(e.zones, ("Vip", "Regular", None), strict=True)
+            ],
+        }
+    ).pricing_draft
+
+
+async def test_proposeEventPricing_requiresMatchingDraft_andLocksPublishedSales(setup_event):
+    e = setup_event
+    tool = guarded_tool("propose_event_pricing", e.tools["propose_event_pricing"])
+    assert (await tool.function(e.ctx, event_id=e.event_id))["error"]["code"] == "FORM_REQUIRED"
+    e.ctx.deps.pricing_draft = pricing_draft(e)
+    assert (await tool.function(e.ctx, event_id=str(uuid4())))["error"]["code"] == "FORM_REQUIRED"
+    e.event["status"] = "PUBLISHED"
+    assert (await tool.function(e.ctx, event_id=e.event_id))["error"]["code"] == "EVENT_LOCKED"
+    e.create.assert_not_called()
+    e.backend.write.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["success", "step_two_error", "stale"])
+async def test_eventPricing_execution_ordersWrites_mapsNewTier_andReportsPartialResult(setup_event, mode):
+    e = setup_event
+    e.ctx.deps.pricing_draft = pricing_draft(e)
+    tool = guarded_tool("propose_event_pricing", e.tools["propose_event_pricing"])
+    assert (await tool.function(e.ctx, event_id=e.event_id))["ok"]
+    payload = e.create.call_args.kwargs["payload"]
+    assert payload["steps"] == ["PRICE_TIERS", "ZONE_PRICES", "ZONE_SALES"]
+    assert e.ctx.deps.blocks[0].display["summary"] == {
+        "enabled_zones": 2,
+        "total_zones": 3,
+        "tiers": 2,
+        "estimated_skus": 2,
+    }
+    e.backend.write.assert_not_called()
+    new_id = str(uuid4())
+
+    async def write(operation, **kwargs):
+        if operation == "putPriceTiers":
+            e.event["price_tiers"].append({"id": new_id, "name": "Regular", "price": 200})
+        if operation == "putZonePrices":
+            mapping = {row["zone_id"]: row["price_tier_id"] for row in kwargs["body"]}
+            assert mapping[e.zones[1]["id"]] == new_id
+            if mode == "step_two_error":
+                return httpx.Response(409, json={"code": "EVENT_LOCKED"})
+        return httpx.Response(200)
+
+    e.backend.write.side_effect = write
+    if mode == "stale":
+        e.event["price_tiers"][0]["price"] = 300
+    outcome = await execution.execute(
+        pending.Operation.UPDATE_EVENT_PRICING,
+        backend=e.backend,
+        payload=payload,
+        idempotency_key=uuid4(),
+    )
+    calls = [call.args[0] for call in e.backend.write.await_args_list]
+    if mode == "stale":
+        assert outcome == ("FAILED", "STALE_PROPOSAL", {})
+        assert calls == []
+    elif mode == "step_two_error":
+        assert outcome == ("FAILED", "EVENT_LOCKED", {"completed_steps": ["PRICE_TIERS"]})
+        assert calls == ["putPriceTiers", "putZonePrices"]
+        assert result_blocks(uuid4(), pending.Operation.UPDATE_EVENT_PRICING, outcome)[0].completed_steps == [
+            "PRICE_TIERS"
+        ]
+    else:
+        assert calls == ["putPriceTiers", "putZonePrices", "updateZoneSales"]
+        assert outcome == ("SUCCEEDED", None, {"completed_steps": payload["steps"]})
+
+
+async def test_proposeEventPricing_omitsUnchangedSteps(setup_event):
+    e = setup_event
+    tier = e.event["price_tiers"][0]
+    e.event["zone_prices"] = [{"zone_id": zone["id"], "price_tier_id": tier["id"]} for zone in e.zones]
+    draft = message(
+        pricing_draft={
+            "event_id": e.event_id,
+            "tiers": [{"name": tier["name"], "price": 200}],
+            "zones": [{"zone_id": zone["id"], "tier_name": tier["name"]} for zone in e.zones],
+        }
+    ).pricing_draft
+    e.ctx.deps.pricing_draft = draft
+    assert (await e.tools["propose_event_pricing"](e.ctx, draft.event_id))["ok"]
+    assert e.create.call_args.kwargs["payload"]["steps"] == ["PRICE_TIERS"]
+
+
+@pytest.mark.parametrize("missing", [True, False])
+async def test_proposePublishEvent_blocksMissingZonePrice_andWarnsWhenPosterMissing(setup_event, missing):
+    e = setup_event
+    starts = datetime.now(UTC) + timedelta(days=1)
+    e.event["showtimes"] = [
+        {
+            "id": str(uuid4()),
+            "seat_layout_id": e.layout["id"],
+            "starts_at": starts.isoformat(),
+            "sale_closes_at": (starts - timedelta(hours=2)).isoformat(),
+            "status": "DRAFT",
+        }
+    ]
+    e.event["zone_prices"] = [
+        {"zone_id": zone["id"], "price_tier_id": e.event["price_tiers"][0]["id"]}
+        for zone in (e.zones[:2] if missing else e.zones)
+    ]
+    result = await proposals.propose_publish_event(e.ctx, UUID(e.event_id))
+    block = e.ctx.deps.blocks[0].model_dump(mode="json")
+    if missing:
+        assert result["error"]["code"] == "EVENT_INCOMPLETE"
+        assert block["type"] == "PublishCheck"
+        prices = next(c for c in block["checks"] if c["key"] == "PRICES")
+        assert prices["state"] == "FAIL" and "C" in prices["detail"]
+        e.create.assert_not_called()
+    else:
+        assert result["ok"] and block["type"] == "ConfirmAction"
+        assert block["display"]["note"]
+        assert next(c for c in block["display"]["checks"] if c["key"] == "POSTER")["state"] == "WARN"
+        e.create.assert_awaited_once()
+    e.backend.write.assert_not_called()
+
+
+async def test_proposeEventPricing_rejects_whenFormMatchesCurrentConfig(setup_event):
+    e = setup_event
+    tier = e.event["price_tiers"][0]
+    e.event["zone_prices"] = [{"zone_id": zone["id"], "price_tier_id": tier["id"]} for zone in e.zones]
+    draft = message(
+        pricing_draft={
+            "event_id": e.event_id,
+            "tiers": [{"price_tier_id": tier["id"], "name": tier["name"], "price": tier["price"]}],
+            "zones": [{"zone_id": zone["id"], "tier_name": tier["name"]} for zone in e.zones],
+        }
+    ).pricing_draft
+    e.ctx.deps.pricing_draft = draft
+    result = await e.tools["propose_event_pricing"](e.ctx, draft.event_id)
+    assert not result["ok"]
+    assert e.create.call_count == 0
+
+
+def test_actionResult_carriesEventId_onlyWhenSucceeded():
+    event_id = str(uuid4())
+    ok_block = result_blocks(uuid4(), pending.Operation.CREATE_EVENT, ("SUCCEEDED", None, {"event_id": event_id}))[0]
+    assert ok_block.model_dump(mode="json")["event_id"] == event_id
+    failed = result_blocks(uuid4(), pending.Operation.CREATE_EVENT, ("FAILED", "VALIDATION_ERROR", {}))[0]
+    assert "event_id" not in failed.model_dump(mode="json")

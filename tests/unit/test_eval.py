@@ -252,7 +252,7 @@ def test_coverage_mapsEveryRegisteredTool_andG1ThroughG11():
     result = check_coverage()
     assert result["complete"], result
     assert len(result["guardrails"]) == 11
-    assert len({r["tool"] for r in result["tools"]}) == 53
+    assert len({r["tool"] for r in result["tools"]}) == 57
     assert result["blocked"] > 0
 
 

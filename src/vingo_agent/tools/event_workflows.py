@@ -1,0 +1,323 @@
+"""Form và đề xuất cấu hình sự kiện cho Admin Copilot."""
+
+from datetime import UTC, datetime, timedelta
+from functools import wraps
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, ValidationError
+from pydantic_ai import RunContext
+
+from vingo_agent.actions.proposals import Operation
+from vingo_agent.actions.specs.admin_workflows import as_record, layout_zone_map, read_event, read_layout
+from vingo_agent.actions.specs.event_pricing import pricing_snapshot
+from vingo_agent.config import get_settings
+from vingo_agent.schemas import blocks
+from vingo_agent.schemas.chat import EventCategory, PricingTier, Role, Strict, VenueName
+from vingo_agent.tools.base import ToolError, TurnDeps, ok, require_ref
+from vingo_agent.tools.catalog import price_tiers, uuid_text, zone_prices
+from vingo_agent.tools.projections import admin_event_detail, project
+from vingo_agent.tools.proposals import _admin_proposal, _changes
+
+PALETTE = ("#E4572E", "#F2B134", "#4EA8DE", "#7BC67E", "#9B6BDF", "#2BB0A8")
+
+
+def _form_tool(tool):
+    @wraps(tool)
+    async def show_form(ctx: RunContext[TurnDeps], *args, **kwargs):
+        deps = ctx.deps
+        if deps.principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
+            raise ToolError("FORBIDDEN")
+        try:
+            block = await tool(ctx, *args, **kwargs)
+        except ValidationError:
+            raise ToolError("INVALID_TOOL_RESULT") from None
+        deps.blocks.append(block)
+        return ok(tool.__name__, {"status": "FORM_OPENED"}, observed_at=datetime.now(UTC))
+
+    return show_form
+
+
+async def _layout_labels(backend, layout, venue=None):
+    venue_id = uuid_text(layout.get("venue_id"))
+    if not isinstance(venue, dict) or venue.get("id") != venue_id or not venue.get("name"):
+        venue = as_record(await backend.read("getAdminVenue", path={"venue_id": venue_id}), venue_id)
+    return {
+        "layout_id": layout["id"],
+        "venue_id": venue_id,
+        "venue_name": venue.get("name"),
+        "layout_name": layout.get("name"),
+        "layout_type": layout.get("layout_type"),
+    }
+
+
+async def _event_layout(deps, event_id):
+    await require_ref(deps, "EVENT", event_id)
+    event = await read_event(deps.backend, str(event_id))
+    if event.get("status") == "CANCELLED":
+        raise ToolError("EVENT_LOCKED")
+    if not event.get("seat_layout_id"):
+        raise ToolError("VALIDATION_ERROR")
+    return event, await read_layout(deps.backend, uuid_text(event["seat_layout_id"]))
+
+
+@_form_tool
+async def start_new_event(
+    ctx: RunContext[TurnDeps],
+    category: EventCategory | None = None,
+    title: VenueName | None = None,
+    home_team: str | None = None,
+    away_team: str | None = None,
+    league: str | None = None,
+    round: str | None = None,
+    max_tickets_per_order: Annotated[int, Field(strict=True, ge=1, le=20)] | None = None,
+    seat_layout_id: UUID | None = None,
+) -> blocks.EventForm:
+    """Mở form khi admin muốn tạo sự kiện. Điền thông tin admin đã nói, không tự bịa. → getSeatLayout"""
+    deps = ctx.deps
+    summary = None
+    if seat_layout_id is not None:
+        await require_ref(deps, "LAYOUT", seat_layout_id)
+        layout = await read_layout(deps.backend, str(seat_layout_id))
+        labels = await _layout_labels(deps.backend, layout)
+        summary = blocks.EventFormLayout(**labels, zone_count=len(layout_zone_map(layout)))
+    prefill = blocks.EventFormPrefill(
+        category=category,
+        title=title,
+        home_team=home_team,
+        away_team=away_team,
+        league=league,
+        round=round,
+        max_tickets_per_order=max_tickets_per_order,
+        seat_layout_id=seat_layout_id,
+    )
+    return blocks.EventForm(prefill=prefill, layout=summary)
+
+
+@_form_tool
+async def start_new_showtime(
+    ctx: RunContext[TurnDeps],
+    event_id: UUID,
+    starts_at: AwareDatetime | None = None,
+    ends_at: AwareDatetime | None = None,
+    sale_opens_at: AwareDatetime | None = None,
+    sale_closes_at: AwareDatetime | None = None,
+) -> blocks.ShowtimeDraftForm:
+    """Mở form khi admin muốn tạo suất. Điền giờ admin đã nói, không tự bịa. → getAdminEvent"""
+    deps = ctx.deps
+    event, layout = await _event_layout(deps, event_id)
+    detail = admin_event_detail(event)
+    labels = await _layout_labels(deps.backend, layout, event.get("venue"))
+    starts_at, ends_at, sale_opens_at, sale_closes_at = (
+        value.astimezone(UTC) if value is not None else None
+        for value in (starts_at, ends_at, sale_opens_at, sale_closes_at)
+    )
+    if starts_at is not None:
+        ends_at = ends_at or starts_at + timedelta(hours=2 if detail.category == "FOOTBALL" else 3)
+        sale_closes_at = sale_closes_at or starts_at - timedelta(hours=2)
+    return blocks.ShowtimeDraftForm(
+        event_id=event_id,
+        event_title=detail.title,
+        event_status=detail.status,
+        layout=blocks.ShowtimeFormLayout(**labels),
+        prefill=blocks.ShowtimeFormPrefill(
+            starts_at=starts_at,
+            ends_at=ends_at,
+            sale_opens_at=sale_opens_at,
+            sale_closes_at=sale_closes_at,
+        ),
+        showtimes=[
+            blocks.ExistingShowtime(showtime_id=show.showtime_id, starts_at=show.starts_at, status=show.status)
+            for show in detail.showtimes
+        ],
+    )
+
+
+class ZoneTierSuggestion(Strict):
+    zone_code: VenueName
+    tier_name: VenueName
+
+
+@_form_tool
+async def start_event_pricing(
+    ctx: RunContext[TurnDeps],
+    event_id: UUID,
+    tiers: list[PricingTier] | None = None,
+    assignments: list[ZoneTierSuggestion] | None = None,
+    disabled_zone_codes: list[str] | None = None,
+) -> blocks.EventPricingForm:
+    """Mở form cấu hình giá khi admin muốn đặt hạng vé hoặc giá theo khu. Chỉ điền gợi ý admin đã nói.
+    → getAdminEvent"""
+    deps = ctx.deps
+    event, layout = await _event_layout(deps, event_id)
+    detail = admin_event_detail(event)
+    labels = await _layout_labels(deps.backend, layout, event.get("venue"))
+    current = price_tiers(event)
+    by_id = {tier["id"]: tier["name"] for tier in current}
+    by_name = {tier["name"]: tier for tier in current}
+    suggestions = {tier.name: tier for tier in tiers or []}
+    zone_hints = {item.zone_code: item.tier_name for item in assignments or []}
+    disabled_hints = set(disabled_zone_codes or []) if detail.status == "DRAFT" else set()
+    zones = layout_zone_map(layout)
+    codes = {zone["code"] for zone in zones.values()}
+    if (
+        len(suggestions) != len(tiers or [])
+        or len(zone_hints) != len(assignments or [])
+        or (zone_hints.keys() | disabled_hints) - codes
+        or set(zone_hints.values()) - (by_name.keys() | suggestions.keys())
+    ):
+        raise ToolError("INVALID_ARGUMENT")
+    assigned = {row["zone_id"]: by_id.get(row["price_tier_id"]) for row in zone_prices(event)}
+    disabled = {str(zone_id) for zone_id in detail.disabled_zone_ids}
+    return blocks.EventPricingForm(
+        event_id=event_id,
+        event_status=detail.status,
+        layout=blocks.PricingFormLayout(**labels),
+        tiers=[
+            blocks.EventPricingTier(
+                price_tier_id=by_name.get(name, {}).get("id"),
+                name=name,
+                price=suggestions[name].price if name in suggestions else by_name[name]["price"],
+                color=(suggestions[name].color if name in suggestions else None)
+                or by_name.get(name, {}).get("color")
+                or PALETTE[index % len(PALETTE)],
+                suggested=name in suggestions,
+            )
+            for index, name in enumerate(dict.fromkeys((*by_name, *suggestions)))
+        ],
+        zones=[
+            blocks.EventPricingZone(
+                zone_id=zone_id,
+                code=code,
+                label=zones[zone_id]["name"],
+                kind=item.get("kind"),
+                capacity=item.get("capacity") if item.get("kind") == "STANDING" else None,
+                tier_name=zone_hints.get(code, assigned.get(zone_id)),
+                sales_enabled=zone_id not in disabled and code not in disabled_hints,
+                suggested=code in zone_hints or code in disabled_hints,
+            )
+            for item in layout["zones"]
+            for zone_id in [uuid_text(item["id"])]
+            for code in [zones[zone_id]["code"]]
+        ],
+    )
+
+
+@_admin_proposal(Operation.UPDATE_EVENT_PRICING)
+async def propose_event_pricing(ctx: RunContext[TurnDeps], event_id: UUID) -> dict:
+    """Đề xuất cấu hình giá gộp sau khi admin gửi form của đúng sự kiện.
+    → putPriceTiers, putZonePrices, updateZoneSales"""
+    deps = ctx.deps
+    draft = deps.pricing_draft
+    if draft is None or draft.event_id != event_id:
+        raise ToolError("FORM_REQUIRED")
+    event, layout = await _event_layout(deps, event_id)
+    path = {"event_id": str(event_id)}
+    before = pricing_snapshot(event)
+    zones = layout_zone_map(layout)
+    wanted = {str(zone.zone_id): zone.tier_name for zone in draft.zones}
+    if wanted.keys() != zones.keys():
+        raise ToolError("VALIDATION_ERROR")
+
+    disabled = {zone_id for zone_id, tier_name in wanted.items() if tier_name is None}
+    was_disabled = set(before["disabled_zone_ids"])
+    if disabled != was_disabled and before["status"] != "DRAFT":
+        raise ToolError("EVENT_LOCKED")
+
+    current_tiers = before["price_tiers"]
+    by_id = {item["id"]: item for item in current_tiers}
+    by_name = {item["name"]: item for item in current_tiers}
+    new_tiers = []
+    used_ids = set()
+    for tier in draft.tiers:
+        current = by_name.get(tier.name, {})
+        if tier.price_tier_id is not None:
+            current = by_id.get(str(tier.price_tier_id))
+            if current is None:
+                raise ToolError("INVALID_REFERENCE")
+        identifier = current.get("id")
+        if identifier is not None:
+            if identifier in used_ids:
+                raise ToolError("INVALID_ARGUMENT")
+            used_ids.add(identifier)
+        new_tiers.append(
+            {
+                "id": identifier,
+                "name": tier.name,
+                "price": tier.price,
+                "color": tier.color if tier.color is not None else current.get("color"),
+            }
+        )
+    new_tiers.sort(key=lambda tier: tier["id"] or tier["name"])
+    tier_ids = {tier["name"]: tier["id"] for tier in new_tiers}
+    names_by_id = {tier_id: name for name, tier_id in tier_ids.items() if tier_id is not None}
+    current_assignments = {row["zone_id"]: row for row in before["zone_prices"]}
+    target_assignments = []
+    comparable = []
+    for zone_id, name in sorted(wanted.items()):
+        current = current_assignments.get(zone_id, {})
+        if name is None and zone_id in was_disabled:
+            # PUT giữ nguyên cấu hình của khu đã tắt bán nếu không gửi khu đó.
+            if current:
+                comparable.append(current)
+            continue
+        if name is None:
+            # Giữ giá hiện tại khi tắt bán nếu hạng vẫn còn trong form.
+            name = names_by_id.get(current.get("price_tier_id"))
+        if name is not None:
+            row = {"zone_id": zone_id, "display_name": current.get("display_name")}
+            tier_id = tier_ids[name]
+            comparable.append({**row, "price_tier_id": tier_id} if tier_id else {**row, "tier_name": name})
+            target_assignments.append({k: v for k, v in {**row, "tier_name": name}.items() if v is not None})
+
+    changes = [
+        change
+        for change in _changes(
+            before, {"price_tiers": new_tiers, "zone_prices": comparable, "disabled_zone_ids": sorted(disabled)}
+        )
+        if change["before"] != change["after"]
+    ]
+    step_names = {"price_tiers": "PRICE_TIERS", "zone_prices": "ZONE_PRICES", "disabled_zone_ids": "ZONE_SALES"}
+    steps = [step_names[change["field"]] for change in changes]
+    if not steps:
+        # Form gửi lại y như cấu hình hiện tại: không có gì để xác nhận.
+        raise ToolError("INVALID_ARGUMENT")
+    body = {
+        "price_tiers": [{k: v for k, v in tier.items() if v is not None} for tier in new_tiers],
+        "zone_prices": target_assignments,
+        "zone_sales": [
+            {"zone_ids": sorted(ids), "sales_enabled": enabled}
+            for ids, enabled in ((disabled - was_disabled, False), (was_disabled - disabled, True))
+            if ids
+        ],
+    }
+    display = {
+        **path,
+        "title": admin_event_detail(event).title,
+        "steps": steps,
+        "changes": changes,
+        "summary": {"enabled_zones": len(zones) - len(disabled), "total_zones": len(zones), "tiers": len(new_tiers)},
+        "tier_names": {
+            **{tier["id"]: tier["name"] for tier in current_tiers},
+            **{tier["id"]: tier["name"] for tier in new_tiers if tier["id"]},
+        },
+        "zone_names": {zone_id: zone["code"] for zone_id, zone in zones.items()},
+    }
+    preview_body = [
+        {"zone_id": zone_id, "price_tier_id": tier_ids[name]}
+        for zone_id, name in sorted(wanted.items())
+        if name is not None and tier_ids[name] is not None
+    ]
+    if preview_body:
+        try:
+            raw = await deps.backend.read("previewZonePrices", path=path, body=preview_body)
+            preview, _ = project("previewZonePrices", raw, role="ADMIN", requested=path)
+        except ToolError:
+            pass
+        else:
+            display["preview"] = preview
+            display["summary"]["estimated_skus"] = len(zones) - len(disabled)
+    return path, body, display, {"before": before, "steps": steps}
+
+
+EVENT_WORKFLOW_TOOLS = (start_new_event, start_new_showtime, start_event_pricing, propose_event_pricing)
