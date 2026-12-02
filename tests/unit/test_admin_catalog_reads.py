@@ -113,6 +113,23 @@ def seatmap(seats, *, showtime_id=SHOWTIME, zone_id=ZONE):
     }
 
 
+@pytest.mark.parametrize("city_name,expected_city", [("Hà Nội", "Hà Nội"), ("", "HN"), (None, "HN")])
+@respx.mock
+async def test_listVenues_buildsVenueCardsColumns_withCityFallback(admin, city_name, expected_city):
+    counts = {"layout_count": 4, "published_layout_count": 3, "draft_layout_count": 1}
+    respx.get(f"{URL}/admin/venues").respond(200, json={"data": [venue() | {"city_name": city_name} | counts]})
+
+    result = await call_tool(admin, "list_venues")
+
+    item = result["data"]["items"][0]
+    assert item.get("city_name") == city_name
+    assert {key: item[key] for key in counts} == counts
+    block = admin.deps.blocks[-1]
+    assert block.kind is AdminTableKind.VENUES
+    assert block.columns == ["venue_id", "name", "city_name", *counts]
+    assert block.rows == [[VENUE, "Sân Demo", expected_city, 4, 3, 1]]
+
+
 @pytest.mark.parametrize("kind", ["SEATED", "STANDING"])
 @respx.mock
 async def test_admin_catalog_readsVenueLayoutsAndZone_withScopedRefs(admin, kind):

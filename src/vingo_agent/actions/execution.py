@@ -10,7 +10,6 @@ import httpx
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from vingo_agent.actions.proposals import ADMIN_WORKFLOWS
 from vingo_agent.actions.registry import LookupMode, get_spec
 from vingo_agent.observability.logging import log_event
 from vingo_agent.observability.tracing import span
@@ -33,9 +32,7 @@ async def execute(operation, *, backend, payload, idempotency_key, buyer=None, l
     from vingo_agent.config import get_settings
 
     settings = get_settings()
-    if spec.tool_name in settings.agent_disabled_tools or (
-        operation in ADMIN_WORKFLOWS and not settings.agent_admin_workflows_enabled
-    ):
+    if spec.tool_name in settings.agent_disabled_tools:
         # Tra lại: lần gửi trước có thể đã ghi → giữ UNKNOWN, không gửi thêm.
         # Lần gửi đầu: chưa gửi gì → FAILED, để lần tra sau không gửi thật một thao tác đã bị tắt.
         return ("UNKNOWN", "EXECUTION_UNKNOWN", {}) if lookup_only else ("FAILED", "FORBIDDEN", {})
@@ -82,6 +79,8 @@ async def execute(operation, *, backend, payload, idempotency_key, buyer=None, l
                 return "FAILED", "BACKEND_UNAVAILABLE", {}
             if not valid:
                 return "FAILED", "STALE_PROPOSAL", {}
+        if spec.execute_steps is not None:
+            return await spec.execute_steps(backend=backend, payload=payload, idempotency_key=idempotency_key)
         result = outcome(await send())
         if result is not None:
             return result
@@ -185,6 +184,8 @@ async def save(action_id, row, outcome, *, expected, backend=None, web_blocks=()
         content = {"operation": row["operation"], "status": status, "ids": ids}
         if code:
             content["code"] = code
+        if "completed_steps" in result:
+            content["completed_steps"] = result["completed_steps"]
         from vingo_agent.actions.confirm import result_blocks
 
         blocks = result_blocks(action_id, row["operation"], outcome)

@@ -47,7 +47,6 @@ flowchart LR
    | `OPENAI_API_KEY` | Key cho model chính `openai:gpt-6-luna` |
    | `DEEPSEEK_API_KEY` | Key cho model dự phòng `deepseek:deepseek-flash`; để trống thì chỉ dùng model chính |
    | `DATABASE_URL` | Mặc định trỏ Postgres local, role `vingo_agent` |
-   | `AGENT_ADMIN_WORKFLOWS_ENABLED` | Bật KAN-203 khi backend có endpoint visibility và web chạy Copilot V2.3 |
 
    Các biến còn lại (giới hạn turn, kill switch `AGENT_DISABLED_TOOLS`) có giá trị mặc định, xem `.env.example`.
 
@@ -65,8 +64,10 @@ flowchart LR
 
    ```bash
    uv run alembic upgrade head
-   uv run --env-file .env uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8090
+   uv run --env-file .env uvicorn vingo_agent.api.app:app --host 127.0.0.1 --port 8090 --reload --reload-dir src
    ```
+
+   `--reload` tự khởi động lại khi sửa code trong `src/` (prompt nằm trong `src/` nên cũng được nạp lại). Sửa `.env` thì phải restart tay.
 
    Kiểm tra: `curl localhost:8090/health` trả `{"status":"ok"}`.
 
@@ -125,4 +126,4 @@ Quy tắc code, bất biến an toàn và checklist thêm tool: [CLAUDE.md](CLAU
 Chạy Phoenix local: `docker compose -f compose.dev.yaml up -d`.
 Đặt `OTEL_EXPORTER_ENDPOINT=http://localhost:6006` trong `.env` rồi khởi động agent.
 Mở http://localhost:6006 để xem trace.
-Muốn xem cả tin nhắn và tham số tool khi debug prompt: đặt thêm `OTEL_INCLUDE_CONTENT=true` (chỉ có hiệu lực với endpoint localhost).
+Muốn trace full luồng khi debug (tin nhắn, câu trả lời, tham số tool, body gọi backend; tab Sessions hiện input/output từng turn): đặt thêm `OTEL_INCLUDE_CONTENT=true` (chỉ có hiệu lực với endpoint localhost).

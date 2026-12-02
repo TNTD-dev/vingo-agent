@@ -29,6 +29,39 @@ async def test_context_preservesOrder(monkeypatch):
     assert all(isinstance(m.parts[0], UserPromptPart) for m in result[:-1])
 
 
+async def test_context_includesOpenPricingForm_beforeShortRequest(monkeypatch):
+    monkeypatch.setattr(builder, "load_context", AsyncMock(return_value=(None, [])))
+    form = {
+        "type": "EventPricingForm",
+        "event_id": "evt",
+        "event_title": "Trận đấu Mỹ Đình",
+        "tiers": [{"name": "VIP 1", "price": 1000000}, {"name": "NORMAL", "price": 500000}],
+    }
+    messages = await builder.build_context(
+        "c", now_vn="now", new_message="gán giúp", open_form=builder.open_form_context([form])
+    )
+    assert (
+        "Form đang mở: cấu hình giá cho sự kiện Trận đấu Mỹ Đình (event_id evt), hạng: VIP 1 1.000.000, NORMAL 500.000"
+        in messages[0].parts[0].content
+    )
+    assert messages[1].parts[0].content == "gán giúp"
+    assert builder.open_form_context([form, {"type": "ConfirmAction"}]) is None
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        ({"type": "EventForm", "prefill": {"title": "Chung kết"}}, "tạo sự kiện Chung kết"),
+        (
+            {"type": "ShowtimeDraftForm", "event_id": "evt", "event_title": "Chung kết"},
+            "thêm suất cho sự kiện Chung kết (event_id evt)",
+        ),
+    ],
+)
+def test_openFormContext_describesEventOrShowtime(form, expected):
+    assert builder.open_form_context([form]) == f"Form đang mở: {expected}"
+
+
 def test_dynamic_context_omitsHoldMapIds_withoutMutatingDisplay():
     public = {"zone": "VIP", "quantity": 1, "seats": ["R1-11"], "total": 250000}
     map_ids = {
@@ -40,6 +73,25 @@ def test_dynamic_context_omitsHoldMapIds_withoutMutatingDisplay():
     context = json.loads(builder.dynamic_context("now", pending, []))
     assert context["pending_action"] == pending | {"display": public}
     assert pending["display"] == public | map_ids
+
+
+def test_dynamic_context_omitsMapIdsFromEveryHoldLine():
+    vip = {
+        "zone": "VIP",
+        "seating": "SEATED",
+        "seats": ["A-1"],
+        "quantity": 1,
+        "unit_price": 500000,
+        "subtotal": 500000,
+    }
+    ga = {"zone": "GA", "seating": "STANDING", "quantity": 2, "unit_price": 250000, "subtotal": 500000}
+    lines = [vip | {"zone_id": "vip", "seat_ids": ["s1"]}, ga | {"zone_id": "ga"}]
+    totals = {"quantity": 3, "total": 1000000, "currency": "VND"}
+    pending = {"operation": "HOLD_SEATS", "display": totals | {"lines": lines, "showtime_id": "st"}}
+    original = json.dumps(pending)
+    context = json.loads(builder.dynamic_context("now", pending, []))
+    assert context["pending_action"]["display"] == totals | {"lines": [vip, ga]}
+    assert json.dumps(pending) == original
 
 
 async def test_T12_compact_keepsThreeRecentTurns_andReestimates(monkeypatch):

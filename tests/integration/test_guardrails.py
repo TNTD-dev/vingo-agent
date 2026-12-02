@@ -28,7 +28,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("valid", [True, False])
-async def test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence(database_url, monkeypatch, valid):
+async def test_T06_resultValidation_precedesRefsAndBlocks(database_url, monkeypatch, valid):
     engine = create_async_engine(database_url)
 
     @asynccontextmanager
@@ -108,7 +108,6 @@ async def test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence(database_
             assert route.call_count == 1
             assert await repo.has_ref(UUID(cid), "EVENT", eid) is valid
             assert bool([e for e in events if e["type"] == "block"]) is valid
-            assert bool([e for e in events if e["type"] == "notice"]) is not valid
             async with engine.connect() as conn:
                 history = (
                     (await conn.execute(select(m.message.c.content).where(m.message.c.conversation_id == UUID(cid))))

@@ -120,3 +120,26 @@ async def test_refCodes_resolveOnlyWithinConversationAndType(engine):
     assert await repo.find_ref_by_code(c["id"], "ORDER", "EV0002") is None
     assert await repo.find_ref_by_code(other["id"], "ORDER", "EV0001") is None
     assert await repo.find_ref_by_code(c["id"], "TICKET", "EV0001") is None
+
+
+async def test_latestTurnBlocks_scopesPricingAndRespectsFormSubmission(engine):
+    cid = (await repo.create_conversation(uuid4(), "ADMIN"))["id"]
+    other = (await repo.create_conversation(uuid4(), "ADMIN"))["id"]
+    target = {"type": "EventPricingForm", "event_id": str(uuid4())}
+    first = target | {"event_title": "Bản đầu"}
+    latest = target | {"event_title": "Bản mới"}
+    other_event = target | {"event_id": str(uuid4())}
+
+    async def save(conversation_id, final):
+        turn = await repo.create_turn(conversation_id, uuid4(), "hash")
+        await repo.transition_turn(turn["id"], "RUNNING", "COMPLETED", final_text_and_blocks=final)
+
+    await save(cid, {"blocks": [first]})
+    await save(cid, {"blocks": [latest]})
+    await save(cid, {"blocks": [other_event]})
+    await save(cid, {"blocks": [], "text": "Trao đổi thêm"})
+    await save(other, {"blocks": [target | {"event_title": "Hội thoại khác"}]})
+    assert await repo.latest_turn_blocks(cid) == [other_event]
+    assert await repo.latest_turn_blocks(cid, matching_block=target) == [latest]
+    await save(cid, {"blocks": [], "submitted_form": "pricing"})
+    assert await repo.latest_turn_blocks(cid) == []

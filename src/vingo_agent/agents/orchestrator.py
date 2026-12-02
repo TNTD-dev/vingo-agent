@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     PartStartEvent,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.usage import RunUsage
 
@@ -34,16 +35,15 @@ from vingo_agent.agents.factory import (
 from vingo_agent.api.sse import EventType, StreamEvent
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
-from vingo_agent.context.builder import build_context
+from vingo_agent.context.builder import build_context, open_form_context
 from vingo_agent.context.compaction import compact_if_needed
 from vingo_agent.context.tokens import TokenEstimator, text_chars
 from vingo_agent.guardrails.input import InputRejected, check_input, redact
 from vingo_agent.guardrails.limits import usage_limits
-from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, revenue_amounts
 from vingo_agent.observability.logging import denied, log_event
-from vingo_agent.observability.tracing import span
+from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.persistence import repositories as repo
-from vingo_agent.schemas.blocks import SeatMap
+from vingo_agent.schemas.blocks import PublishCheck, SeatMap, VenueImportPreview
 from vingo_agent.tools.base import ToolError, TurnDeps
 from vingo_agent.tools.blocks import build_block
 
@@ -74,20 +74,6 @@ def filtered(value):
     if isinstance(value, list):
         return [filtered(v) for v in value]
     return value
-
-
-def amounts_in(value):
-    amounts = set()
-    if isinstance(value, dict):
-        amounts.update(revenue_amounts(value))
-        for key, item in value.items():
-            if key in {"price", "price_from", "amount", "total", "total_amount", "unit_price"} and type(item) is int:
-                amounts.add(item)
-            amounts.update(amounts_in(item))
-    elif isinstance(value, list):
-        for item in value:
-            amounts.update(amounts_in(item))
-    return amounts
 
 
 def progress_step(name: str) -> str:
@@ -162,6 +148,19 @@ async def run_turn(*, conversation_id, request, principal):
         raise HTTPException(exc.status_code, exc.code) from exc
     # Xóa tham chiếu tới input thô trước khi tạo iterator sống qua toàn bộ stream.
     selection, visible_action, upload_ids = request.selection, request.visible_action, request.upload_ids
+    drafts = {
+        "venue_draft": request.venue_draft,
+        "event_draft": request.event_draft,
+        "showtime_draft": request.showtime_draft,
+        "pricing_draft": request.pricing_draft,
+    }
+    draft_kind = next((field.removesuffix("_draft") for field, draft in drafts.items() if draft is not None), None)
+    draft_context = {
+        "venue": "Admin đã điền form tạo sân mới.",
+        "event": "Admin đã gửi form tạo sự kiện. Gọi propose_create_event không tham số.",
+        "showtime": "Admin đã gửi form tạo suất. Gọi propose_create_showtime không tham số.",
+        "pricing": "Admin đã gửi form cấu hình giá sự kiện. Gọi propose_event_pricing với event_id.",
+    }.get(draft_kind)
     del request
 
     async def stream():
@@ -169,6 +168,9 @@ async def run_turn(*, conversation_id, request, principal):
         with span(
             "chat.turn", kind="CHAIN", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
         ) as trace:
+            if draft_kind is not None:
+                trace.set_attribute("chat.form_draft", draft_kind)
+            set_content(trace, input=text)
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
             usage = RunUsage()
             model = None
@@ -177,9 +179,8 @@ async def run_turn(*, conversation_id, request, principal):
                 user_content = {"text": text}
                 if upload_ids:
                     user_content["upload_ids"] = [str(value) for value in upload_ids]
-                blocks, messages, amounts = {}, [{"kind": "USER", "content": user_content}], set()
+                blocks, messages = {}, [{"kind": "USER", "content": user_content}]
                 notices = []
-                succeeded = set()
                 announced = {}  # tên tool -> số lần đã báo progress sớm
                 model_version = None
                 last_input_tokens = last_input_chars = None
@@ -203,6 +204,7 @@ async def run_turn(*, conversation_id, request, principal):
                             "text": final_text,
                             "blocks": list(blocks.values()),
                             "notices": notices,
+                            **({"submitted_form": draft_kind} if draft_kind else {}),
                             **({"code": code} if state == "FAILED" else {}),
                         },
                     )
@@ -219,6 +221,9 @@ async def run_turn(*, conversation_id, request, principal):
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
+                        open_form = None
+                        if principal.role == "ADMIN" and draft_kind is None:
+                            open_form = open_form_context(await repo.latest_turn_blocks(conversation_id))
 
                         tool_schema_size = text_chars(
                             json.dumps(
@@ -250,9 +255,15 @@ async def run_turn(*, conversation_id, request, principal):
                                     conversation_id,
                                     now_vn=now,
                                     pending_action=pending,
+                                    open_form=open_form,
                                     new_message=text,
                                     trace=context_trace,
                                 )
+                                if draft_context is not None:
+                                    messages = [
+                                        *messages,
+                                        ModelRequest(parts=[UserPromptPart(draft_context)]),
+                                    ]
                                 tokens = estimator.estimate(text_chars(messages) + len(prompt), tool_schema_size)
                                 context_trace.set_attribute("context_tokens_est", tokens)
                                 return messages, tokens
@@ -297,8 +308,6 @@ async def run_turn(*, conversation_id, request, principal):
                             await compact(tokens_before, estimate_after_compact, compact_trace)
                         history, _ = await context()
                         if upload_ids:
-                            from pydantic_ai.messages import UserPromptPart
-
                             history.append(
                                 ModelRequest(
                                     parts=[
@@ -318,13 +327,19 @@ async def run_turn(*, conversation_id, request, principal):
                                     "notice", {"level": "WARN", "text": "Lựa chọn không hợp lệ đã được bỏ qua."}
                                 )
                             if valid:
-                                from pydantic_ai.messages import UserPromptPart
-
                                 history.append(
                                     ModelRequest(parts=[UserPromptPart(json.dumps({"selection": valid, "type": kind}))])
                                 )
                         async with aclosing(BackendClient(settings, principal.agent_token)) as backend:
-                            deps = TurnDeps(principal, conversation_id, turn_id, backend, visible_action=visible_action)
+                            deps = TurnDeps(
+                                principal,
+                                conversation_id,
+                                turn_id,
+                                backend,
+                                visible_action=visible_action,
+                                message_upload_ids=tuple(upload_ids),
+                                **drafts,
+                            )
                             history_count = len(history)
                             async with agent.iter(
                                 message_history=history,
@@ -449,11 +464,10 @@ async def run_turn(*, conversation_id, request, principal):
                                                             },
                                                         }
                                                     )
-                                                    if isinstance(result, dict) and result.get("ok") is True:
-                                                        amounts.update(amounts_in(result))
-                                                    # Tool Buyer đã tự thêm block vào deps.blocks.
+                                                    # Tool Buyer và tool đọc Admin tự thêm block; chỉ dựng khi chưa có.
                                                     if (
                                                         principal.role != "BUYER"
+                                                        and not deps.blocks
                                                         and isinstance(result, dict)
                                                         and result.get("ok")
                                                     ):
@@ -465,20 +479,14 @@ async def run_turn(*, conversation_id, request, principal):
                                                         if block:
                                                             deps.blocks.append(block)
                                                     if not isinstance(result, dict) or result.get("ok") is not True:
-                                                        deps.blocks.clear()
+                                                        # Kết quả preview vẫn có ích khi tool không tạo được đề xuất.
+                                                        deps.blocks[:] = [
+                                                            block
+                                                            for block in deps.blocks
+                                                            if isinstance(block, (VenueImportPreview, PublishCheck))
+                                                        ]
                                                     for block in deps.blocks:
                                                         data = block.model_dump(mode="json")
-                                                        if (
-                                                            principal.role == "BUYER"
-                                                            and item.part.tool_name == "confirm_pending_action"
-                                                        ):
-                                                            amounts.update(amounts_in(data))
-                                                            if (
-                                                                data["type"] == "ActionResult"
-                                                                and data["status"] == "SUCCEEDED"
-                                                                and data["operation"] in {"HOLD_SEATS", "CANCEL_ORDER"}
-                                                            ):
-                                                                succeeded.add(data["operation"])
                                                         payload = {"type": data.pop("type"), "payload": data}
                                                         blocks[payload["type"]] = payload
                                                         if principal.role != "BUYER" or payload["type"] != "SeatMap":
@@ -492,23 +500,6 @@ async def run_turn(*, conversation_id, request, principal):
                                     responses = [m for m in run.result.new_messages() if isinstance(m, ModelResponse)]
                                     if responses:
                                         model_version = responses[-1].model_name
-                        with span("response.check", kind="GUARDRAIL") as check_trace:
-                            _, context_rows = await repo.load_context(conversation_id)
-                            for row in context_rows:
-                                if row["kind"] == "TOOL_RESULT":
-                                    result = row["content"].get("result")
-                                    if isinstance(result, dict) and result.get("ok") is True:
-                                        amounts.update(amounts_in(result))
-                            warnings = check_reply(
-                                final_text, Evidence(frozenset(succeeded), frozenset(amounts), user_text=text)
-                            )
-                            check_trace.set_attribute("warnings", len(warnings))
-                            check_trace.set_attribute("warning_types", [WARNING_TYPES[warning] for warning in warnings])
-                        for warning in warnings:
-                            denied("UNVERIFIED_REPLY")
-                            notice = {"level": "WARN", "text": warning}
-                            notices.append(notice)
-                            yield event("notice", notice)
                         state = (
                             "AWAITING_CONFIRMATION" if await repo.get_pending_action(conversation_id) else "COMPLETED"
                         )
@@ -534,6 +525,7 @@ async def run_turn(*, conversation_id, request, principal):
                         if seatmap and (not confirm or confirm["payload"]["operation"] != "HOLD_SEATS"):
                             blocks["SeatMap"] = seatmap
                     final_text = redact(final_text)
+                    set_content(trace, output=final_text)
                     if final_text:
                         messages.append({"kind": "ASSISTANT", "content": {"text": redact(final_text)}})
 

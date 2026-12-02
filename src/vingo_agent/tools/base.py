@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from vingo_agent.api.auth import Principal
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.persistence import repositories
-from vingo_agent.schemas.chat import VisibleAction
+from vingo_agent.schemas.chat import EventDraft, PricingDraft, ShowtimeDraft, VenueDraft, VisibleAction
 
 ResourceType = Literal[
     "EVENT",
@@ -31,11 +31,14 @@ ResourceType = Literal[
 class ToolError(Exception):
     """Lỗi trả về cho model dưới dạng envelope `ok=false`, không phải exception lộ ra ngoài."""
 
-    def __init__(self, code: str, retryable: bool = False, *, http_status: int | None = None) -> None:
+    def __init__(
+        self, code: str, retryable: bool = False, *, http_status: int | None = None, message: str | None = None
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.retryable = retryable
         self.http_status = http_status
+        self.message = message
 
 
 @dataclass
@@ -53,6 +56,11 @@ class TurnDeps:
     notices: list[dict[str, str]] = field(default_factory=list)
     admin_ticket_codes: dict[UUID, str] = field(default_factory=dict)
     zone_price_preview: tuple[str, list[dict], str | None, dict] | None = None
+    venue_draft: VenueDraft | None = None
+    event_draft: EventDraft | None = None
+    showtime_draft: ShowtimeDraft | None = None
+    pricing_draft: PricingDraft | None = None
+    message_upload_ids: tuple[UUID, ...] = ()
 
 
 class ToolArgs(BaseModel):
@@ -70,9 +78,12 @@ def ok(operation: str, data: dict[str, Any], *, truncated: bool = False, observe
 
 
 def fail(operation: str, error: ToolError) -> dict[str, Any]:
+    details: dict[str, Any] = {"code": error.code, "retryable": error.retryable}
+    if error.message is not None:
+        details["message"] = error.message
     return {
         "ok": False,
-        "error": {"code": error.code, "retryable": error.retryable},
+        "error": details,
         "meta": {"operation": operation},
     }
 

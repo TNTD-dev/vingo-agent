@@ -11,7 +11,7 @@ from sqlalchemy import insert, select, update
 from vingo_agent.actions import execution as runner
 from vingo_agent.actions.registry import get_spec
 from vingo_agent.config import get_settings
-from vingo_agent.observability.tracing import span
+from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.persistence.db import transaction
 from vingo_agent.persistence.models import conversation, execution, pending_action
 from vingo_agent.schemas.blocks import ActionResult, Block
@@ -60,6 +60,8 @@ def result_blocks(action_id, operation, outcome):
             operation=operation,
             status=status,
             code=code,
+            completed_steps=result.get("completed_steps"),
+            event_id=result.get("event_id") if status == "SUCCEEDED" else None,
             message={
                 "SUCCEEDED": "Thao tác thành công.",
                 "FAILED": "Thao tác không thành công.",
@@ -219,4 +221,9 @@ async def confirm(*, action_id, version, principal, via, buyer=None, confirm_phr
         trace.set_attribute("outcome", outcome[0])
         if blocks:
             trace.set_attribute("operation", blocks[0].operation)
+        set_content(
+            trace,
+            input={"version": version, "via": str(via), "confirm_phrase": confirm_phrase},
+            output={"outcome": outcome, "blocks": [block.model_dump(mode="json") for block in blocks or []]},
+        )
         return outcome, blocks

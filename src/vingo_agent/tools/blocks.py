@@ -55,11 +55,13 @@ def catalog_change_rows(display: dict) -> list[schema.ConfirmRow]:
         if item is None:
             return None
         names = display["tier_names"]
-        tier_id = item["price_tier_id"]
-        name = names.get(tier_id, tier_id)
+        tier_id = item.get("price_tier_id")
+        name = item.get("tier_name") or names.get(tier_id, tier_id)
         return f"{item['display_name']} · {name}" if item.get("display_name") else name
 
     rows = []
+    compact_pricing = "pricing" in display
+    changed_zones = set()
     if "tier_name" in display:
         rows.append(schema.ConfirmRow(label="Hạng vé", value=display["tier_name"]))
     for change in display["changes"]:
@@ -69,16 +71,43 @@ def catalog_change_rows(display: dict) -> list[schema.ConfirmRow]:
             key = "id" if is_tier else "zone_id"
             render = tier if is_tier else zone
             old, new = keyed(before, key), keyed(after, key)
-            zones = {item["zone_id"]: item["zone_name"] for item in display.get("preview", {}).get("zones", [])}
+            zones = display.get(
+                "zone_names",
+                {item["zone_id"]: item["zone_name"] for item in display.get("preview", {}).get("zones", [])},
+            )
             for identifier in dict.fromkeys((*old, *new)):
+                if compact_pricing and not is_tier:
+                    if old.get(identifier) != new.get(identifier):
+                        changed_zones.add(identifier)
+                    continue
                 original, proposed = render(old.get(identifier)), render(new.get(identifier))
                 if original != proposed:
                     index = len(rows) + 1
                     label = f"Hạng vé {index}" if is_tier else f"Khu {index} · {zones.get(identifier, identifier)}"
                     rows.append(row(label, original, proposed))
+        elif field == "disabled_zone_ids":
+            affected = set(before) ^ set(after)
+            if compact_pricing:
+                changed_zones.update(affected)
+                continue
+            labels = display["zone_names"]
+            for identifier in sorted(affected):
+                rows.append(
+                    row(
+                        f"Khu {labels.get(identifier, identifier)}",
+                        "Không bán" if identifier in before else "Bật bán",
+                        "Không bán" if identifier in after else "Bật bán",
+                    )
+                )
         else:
             rows.append(row(_CATALOG_CHANGE_LABELS[field], before, after))
-    if "preview" in display:
+    if changed_zones:
+        rows.append(schema.ConfirmRow(label=f"Gán giá {len(changed_zones)} khu", value=""))
+    if not compact_pricing and "estimated_skus" in display.get("summary", {}):
+        rows.append(
+            schema.ConfirmRow(label="SKU dự kiến theo số khu bật bán", value=str(display["summary"]["estimated_skus"]))
+        )
+    elif not compact_pricing and "preview" in display:
         rows.append(schema.ConfirmRow(label="Tổng SKU sau cập nhật", value=str(display["preview"]["total_sku_count"])))
     return rows or [schema.ConfirmRow(label="Trước và sau", value="Cấu hình giữ nguyên")]
 
@@ -96,6 +125,7 @@ BLOCK_FOR_OPERATION: dict[str, str] = {
     "getAdminDashboard": "StatCards",
     "queryMetric": "StatCards",
     "listVenues": "AdminTable",
+    "start_new_venue": "VenueForm",
     "listSeatLayouts": "AdminTable",
     "getAdminLayoutTree": "AdminTable",
     "listAdminEvents": "AdminTable",
@@ -160,11 +190,20 @@ def _generic_block(operation: str, kind: str, data: dict[str, Any], role: str) -
         }[operation]
         items = payload.get("items", [])
         columns = {
-            "listVenues": ["venue_id", "name", "city"],
+            "listVenues": [
+                "venue_id",
+                "name",
+                "city_name",
+                "layout_count",
+                "published_layout_count",
+                "draft_layout_count",
+            ],
             "listSeatLayouts": ["layout_id", "name", "layout_type", "version"],
             "getAdminLayoutTree": ["layout_id", "name", "version", "status", "overview_name"],
             "listAdminEvents": ["event_id", "title", "category", "status"],
         }.get(operation, list(items[0]) if items else [])
+        if operation == "listVenues":
+            items = [item | {"city_name": (item.get("city_name") or "").strip() or item["city"]} for item in items]
         payload = {"kind": table_kind, "columns": columns, "rows": [[row.get(key) for key in columns] for row in items]}
     if kind == "StatCards" and "from" in payload:
         payload["from_"] = payload.pop("from")
@@ -186,6 +225,36 @@ def build_block(operation: str, data: dict[str, Any], *, role: str) -> BaseModel
             return _buyer_block(operation, kind, data)
         return _generic_block(operation, kind, data, role)
     except ValidationError:
+        raise ToolError("INVALID_TOOL_RESULT") from None
+
+
+def build_venue_import_preview(
+    preview: dict, files: list[dict], venue: dict, *, layout_name: str, layout_type: schema.LayoutType
+) -> schema.VenueImportPreview:
+    try:
+        zones = [schema.VenueImportZone.model_validate(zone) for zone in preview.get("zones", [])]
+        return schema.VenueImportPreview(
+            session_id=preview["session_id"],
+            revision=preview["revision"],
+            valid=preview["valid"],
+            venue=schema.VenueImportVenue.model_validate(venue),
+            layout_name=layout_name,
+            layout_type=layout_type,
+            files=[
+                schema.VenueImportFile(
+                    role=file.get("role"),
+                    name=file.get("original_filename") or f"layout-{index}.svg",
+                    status=file.get("validation_status"),
+                    issues=file.get("issues") or [],
+                )
+                for index, file in enumerate(files, 1)
+            ],
+            zones=zones,
+            gates_count=len(preview.get("gates", [])),
+            issues=preview.get("issues") or [],
+            summary=schema.VenueImportSummary(zones=len(zones), seats=sum(zone.seat_count for zone in zones)),
+        )
+    except (ValidationError, KeyError, TypeError):
         raise ToolError("INVALID_TOOL_RESULT") from None
 
 

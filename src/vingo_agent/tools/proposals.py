@@ -9,14 +9,14 @@ from functools import wraps
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, AwareDatetime, Field
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 from vingo_agent.actions import proposals as pending
 from vingo_agent.actions.proposals import Operation
 from vingo_agent.actions.specs.admin_updates import FOOTBALL_FIELDS, SHOWTIME_TIMES, read_target, snapshot, venue_city
-from vingo_agent.config import get_settings
+from vingo_agent.actions.specs.admin_workflows import read_event
 from vingo_agent.persistence import repositories as repo
 from vingo_agent.schemas.blocks import ConfirmAction
 from vingo_agent.schemas.chat import Role
@@ -33,6 +33,7 @@ from vingo_agent.tools.catalog import (
     timestamp,
     zone_price_body,
 )
+from vingo_agent.tools.event_checks import publish_checks
 
 SeatIdList = Annotated[list[UUID], Field(min_length=1, max_length=200)]
 
@@ -143,24 +144,21 @@ def _buyer_proposal(operation):
     return decorate
 
 
-@_buyer_proposal(Operation.HOLD_SEATS)
-async def propose_hold_seats(
-    ctx: RunContext[TurnDeps],
-    showtime_id: UUID,
-    zone_id: UUID,
-    quantity: Annotated[int, Field(strict=True, ge=1)],
-    seat_ids: list[UUID] | None = None,
-) -> dict:
-    """Đề xuất giữ vé theo suất, khu và số lượng. Khu ngồi cần đủ ID ghế đã chọn, khu đứng bỏ seat_ids. → holdSeats"""
-    deps = ctx.deps
-    if type(quantity) is not int or quantity < 1 or (seat_ids and len(set(seat_ids)) != len(seat_ids)):
-        raise ToolError("INVALID_ARGUMENT")
-    await require_ref(deps, "SHOWTIME", showtime_id)
-    await require_ref(deps, "ZONE", zone_id)
-    for seat_id in seat_ids or ():
-        await require_ref(deps, "SEAT", seat_id)
-    path = {"showtime_id": str(showtime_id)}
-    scope = {"showtime_id": showtime_id, "zone_id": zone_id}
+class ZoneLine(BaseModel):
+    """Một khu trong đơn nhiều khu: khu ngồi gửi đủ seat_ids (số ghế = quantity), khu đứng bỏ seat_ids."""
+
+    model_config = ConfigDict(extra="forbid")
+    zone_id: UUID
+    quantity: Annotated[int, Field(strict=True, ge=1)]
+    seat_ids: list[UUID] | None = None
+
+
+MAX_HOLD_ZONES = 10
+
+
+async def _hold_line(deps, path, line):
+    """Kiểm một khu của đơn giữ chỗ và trả (dòng hiển thị, giá một vé). Lỗi thì ném ToolError như đơn một khu."""
+    scope = {"showtime_id": UUID(path["showtime_id"]), "zone_id": line.zone_id}
     available = await _buyer_read(deps.backend, "getAvailability", path=path, requested=scope)
     if available["status"] != "ON_SALE":
         raise ToolError("SHOWTIME_NOT_ON_SALE")
@@ -168,40 +166,94 @@ async def propose_hold_seats(
         raise ToolError("INVALID_REFERENCE")
     zone = available["zones"][0]
     display = {
-        "showtime_id": path["showtime_id"],
-        "zone_id": str(zone_id),
+        "zone_id": str(line.zone_id),
         "zone": zone["name"],
-        "quantity": quantity,
+        "quantity": line.quantity,
         "unit_price": zone["price"],
-        "total": zone["price"] * quantity,
-        "currency": "VND",
+        "subtotal": zone["price"] * line.quantity,
     }
     if zone["seating"] == "SEATED":
-        if not seat_ids or len(seat_ids) != quantity:
+        if not line.seat_ids or len(line.seat_ids) != line.quantity:
             raise ToolError("INVALID_ARGUMENT")
         seatmap = await _buyer_read(
             deps.backend,
             "getSeatmap",
             path=path,
-            query={"zone_id": str(zone_id)},
-            requested=scope | {"seat_ids": set(seat_ids)},
+            query={"zone_id": str(line.zone_id)},
+            requested=scope | {"seat_ids": set(line.seat_ids)},
         )
         labels = {s["seat_id"]: f"{s['row']}-{s['number']}" for s in seatmap["seats"]}
-        ids = [str(s) for s in seat_ids]
+        ids = [str(s) for s in line.seat_ids]
         if not all(s in labels for s in ids):
             raise ToolError("INVALID_REFERENCE")
-        body = {"seat_ids": ids}
-        display.update(seat_ids=ids, seats=[labels[s] for s in ids])
+        display.update(seating="SEATED", seat_ids=ids, seats=[labels[s] for s in ids])
     else:
-        if seat_ids is not None:
+        if line.seat_ids is not None:
             raise ToolError("INVALID_ARGUMENT")
-        if quantity > zone["seats_left"]:
+        if line.quantity > zone["seats_left"]:
             raise ToolError("NOT_ENOUGH_STOCK")
-        body = {"zone_id": str(zone_id), "quantity": quantity}
+        display.update(seating="STANDING")
+    return display
+
+
+@_buyer_proposal(Operation.HOLD_SEATS)
+async def propose_hold_seats(
+    ctx: RunContext[TurnDeps],
+    showtime_id: UUID,
+    zone_id: UUID,
+    quantity: Annotated[int, Field(strict=True, ge=1)],
+    seat_ids: list[UUID] | None = None,
+    more_zones: list[ZoneLine] | None = None,
+) -> dict:
+    """Đề xuất giữ vé theo suất, khu và số lượng. Khu ngồi cần đủ ID ghế đã chọn, khu đứng bỏ seat_ids.
+    Muốn mua nhiều khu trong một đơn (ví dụ ghế VIP và khu đứng GA): khu thứ nhất qua zone_id, quantity, seat_ids,
+    các khu còn lại trong more_zones (mỗi khu zone_id, quantity, và seat_ids nếu là khu ngồi). → holdSeats"""
+    deps = ctx.deps
+    if type(quantity) is not int or quantity < 1 or (seat_ids and len(set(seat_ids)) != len(seat_ids)):
+        raise ToolError("INVALID_ARGUMENT")
+    lines = [ZoneLine(zone_id=zone_id, quantity=quantity, seat_ids=seat_ids), *(more_zones or [])]
+    every_seat = [seat for line in lines for seat in line.seat_ids or ()]
+    if (
+        len(lines) > MAX_HOLD_ZONES
+        or len({line.zone_id for line in lines}) != len(lines)
+        or len(set(every_seat)) != len(every_seat)
+    ):
+        raise ToolError("INVALID_ARGUMENT")
+    await require_ref(deps, "SHOWTIME", showtime_id)
+    for line in lines:
+        await require_ref(deps, "ZONE", line.zone_id)
+        for seat_id in line.seat_ids or ():
+            await require_ref(deps, "SEAT", seat_id)
+    path = {"showtime_id": str(showtime_id)}
+    shown = [await _hold_line(deps, path, line) for line in lines]
     async for order in _items(deps.backend, "listMyOrders", requested={"showtime_id": showtime_id}, status="PENDING"):
         expires_at = order.get("expires_at")
         if order["status"] == "PENDING" and expires_at and datetime.fromisoformat(expires_at) > datetime.now(UTC):
             raise ToolError("ORDER_STATE_INVALID")
+    total = sum(item["subtotal"] for item in shown)
+    count = sum(item["quantity"] for item in shown)
+    if len(shown) == 1:
+        # Một khu: giữ nguyên dạng cũ (web đồng bộ sơ đồ bằng zone_id và seat_ids ở mức đầu).
+        (only,) = shown
+        seated = only.pop("seating") == "SEATED"
+        only.pop("subtotal")
+        display = {"showtime_id": path["showtime_id"], **only, "total": total, "currency": "VND"}
+        body = {"seat_ids": only["seat_ids"]} if seated else {"zone_id": str(zone_id), "quantity": quantity}
+    else:
+        seat_ids_all = [seat for item in shown for seat in item.get("seat_ids", ())]
+        standing = [
+            {"zone_id": item["zone_id"], "quantity": item["quantity"]}
+            for item in shown
+            if item["seating"] == "STANDING"
+        ]
+        body = ({"seat_ids": seat_ids_all} if seat_ids_all else {}) | ({"standing": standing} if standing else {})
+        display = {
+            "showtime_id": path["showtime_id"],
+            "lines": shown,
+            "quantity": count,
+            "total": total,
+            "currency": "VND",
+        }
     display.update(await _showtime_labels(ctx, showtime_id))
     return {"path": path, "body": body}, display, datetime.now(UTC) + pending.HOLD_TTL
 
@@ -258,6 +310,28 @@ async def propose_resend_my_ticket(ctx: RunContext[TurnDeps], ticket_id: UUID) -
 
 
 # ---- Admin
+async def create_admin_card(*, conversation_id, actor_id, turn_id, operation, payload, display, expires_at):
+    action_id, version = await pending.create(
+        conversation_id=conversation_id,
+        turn_id=turn_id,
+        actor_id=actor_id,
+        role=Role.ADMIN,
+        operation=operation,
+        payload=payload,
+        display=display,
+        expires_at=expires_at,
+    )
+    return ConfirmAction(
+        action_id=action_id,
+        version=version,
+        operation=operation,
+        expires_at=expires_at,
+        display=display,
+        rows=catalog_change_rows(display) if "changes" in display else display.get("rows"),
+        confirm_phrase=display.get("confirm_phrase"),
+    )
+
+
 def _admin_proposal(operation: Operation):
     def decorate(tool):
         @wraps(tool)
@@ -265,9 +339,7 @@ def _admin_proposal(operation: Operation):
             deps = ctx.deps
             backend_operation = pending.BACKEND_OPERATION[operation]
             try:
-                if deps.principal.role != Role.ADMIN or (
-                    operation in pending.ADMIN_WORKFLOWS and not get_settings().agent_admin_workflows_enabled
-                ):
+                if deps.principal.role != Role.ADMIN:
                     raise ToolError("FORBIDDEN")
                 path, body, display, *snapshot_fields = await tool(ctx, *args, **kwargs)
                 payload = {"path": path, "body": body}
@@ -277,11 +349,10 @@ def _admin_proposal(operation: Operation):
                 expires_at = now + (
                     timedelta(minutes=30) if operation == Operation.SEAT_LAYOUT else pending.DEFAULT_TTL
                 )
-                action_id, version = await pending.create(
+                card = await create_admin_card(
                     conversation_id=deps.conversation_id,
                     turn_id=deps.turn_id,
                     actor_id=deps.principal.user_id,
-                    role=deps.principal.role,
                     operation=operation,
                     payload=payload,
                     display=display,
@@ -289,20 +360,10 @@ def _admin_proposal(operation: Operation):
                 )
             except ToolError as error:
                 return fail(backend_operation, error)
-            deps.blocks.append(
-                ConfirmAction(
-                    action_id=action_id,
-                    version=version,
-                    operation=operation,
-                    expires_at=expires_at,
-                    display=display,
-                    rows=catalog_change_rows(display) if "changes" in display else display.get("rows"),
-                    confirm_phrase=display.get("confirm_phrase"),
-                )
-            )
+            deps.blocks.append(card)
             return ok(
                 backend_operation,
-                {"status": "PROPOSED", "action_id": str(action_id), "expires_at": expires_at.isoformat()},
+                {"status": "PROPOSED", "action_id": str(card.action_id), "expires_at": expires_at.isoformat()},
                 observed_at=now,
             )
 
@@ -325,8 +386,8 @@ async def propose_create_venue(
 @_admin_proposal(Operation.CREATE_EVENT)
 async def propose_create_event(
     ctx: RunContext[TurnDeps],
-    title: Annotated[str, Field(min_length=1, max_length=200)],
-    category: Literal["FOOTBALL", "CONCERT"],
+    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
+    category: Literal["FOOTBALL", "CONCERT"] | None = None,
     description: Annotated[str, Field(max_length=2000)] | None = None,
     max_tickets_per_order: Annotated[int, Field(strict=True, ge=1, le=20)] | None = None,
     seat_layout_id: UUID | None = None,
@@ -337,11 +398,16 @@ async def propose_create_event(
     poster_mobile_url: AnyHttpUrl | None = None,
     poster_desktop_url: AnyHttpUrl | None = None,
 ) -> dict:
-    """Đề xuất tạo sự kiện DRAFT. Poster dùng URL HTTP(S) do Admin cung cấp. → createEvent"""
-    if not title.strip():
-        raise ToolError("INVALID_ARGUMENT")
+    """Đề xuất tạo sự kiện DRAFT. Nếu admin đã điền form thì gọi không cần tham số.
+    Poster dùng URL HTTP(S). → createEvent"""
+    draft = getattr(ctx.deps, "event_draft", None)
+    if draft is not None:
+        body = draft.model_dump(mode="json", exclude_none=True)
+        return None, body, body
     if seat_layout_id is not None:
         await require_ref(ctx.deps, "LAYOUT", seat_layout_id)
+    if title is None or category is None or not title.strip():
+        raise ToolError("INVALID_ARGUMENT")
     fields = {
         "title": title.strip(),
         "category": category,
@@ -362,23 +428,41 @@ async def propose_create_event(
 @_admin_proposal(Operation.CREATE_SHOWTIME)
 async def propose_create_showtime(
     ctx: RunContext[TurnDeps],
-    event_id: UUID,
-    layout_id: UUID,
-    starts_at: AwareDatetime,
-    ends_at: AwareDatetime,
-    sale_opens_at: AwareDatetime,
-    sale_closes_at: AwareDatetime,
+    event_id: UUID | None = None,
+    layout_id: UUID | None = None,
+    starts_at: AwareDatetime | None = None,
+    ends_at: AwareDatetime | None = None,
+    sale_opens_at: AwareDatetime | None = None,
+    sale_closes_at: AwareDatetime | None = None,
 ) -> dict:
-    """Đề xuất tạo suất; cần sale_opens_at < sale_closes_at ≤ starts_at < ends_at, layout PUBLISHED. → createShowtime"""
+    """Đề xuất tạo suất. Nếu admin đã điền form thì gọi không cần tham số.
+    Nếu chưa, cần sale_opens_at < sale_closes_at ≤ starts_at < ends_at và layout PUBLISHED. → createShowtime"""
+    deps = ctx.deps
+    draft = getattr(deps, "showtime_draft", None)
+    if draft is not None:
+        event_id = draft.event_id
+        event = await read_event(deps.backend, str(event_id))
+        if event.get("status") == "CANCELLED":
+            raise ToolError("EVENT_LOCKED")
+        layout_id = event.get("seat_layout_id")
+        if not layout_id:
+            raise ToolError("VALIDATION_ERROR")
+        starts_at, ends_at = draft.starts_at, draft.ends_at
+        sale_opens_at, sale_closes_at = draft.sale_opens_at, draft.sale_closes_at
+    if event_id is None or layout_id is None:
+        raise ToolError("INVALID_ARGUMENT")
     times = (sale_opens_at, sale_closes_at, starts_at, ends_at)
-    if any(value.utcoffset() is None for value in times):
+    complete = all(value is not None and value.utcoffset() is not None for value in times)
+    if complete:
+        opens, closes, starts, ends = (value.astimezone(UTC) for value in times)
+        if not opens < closes <= starts < ends:
+            raise ToolError("INVALID_ARGUMENT")
+    if draft is None:
+        await require_ref(deps, "EVENT", event_id)
+        await require_ref(deps, "LAYOUT", layout_id)
+    if not complete:
         raise ToolError("INVALID_ARGUMENT")
-    opens, closes, starts, ends = (value.astimezone(UTC) for value in times)
-    if not opens < closes <= starts < ends:
-        raise ToolError("INVALID_ARGUMENT")
-    await require_ref(ctx.deps, "EVENT", event_id)
-    await require_ref(ctx.deps, "LAYOUT", layout_id)
-    layout = await ctx.deps.backend.read("getSeatLayout", path={"layout_id": str(layout_id)})
+    layout = await deps.backend.read("getSeatLayout", path={"layout_id": str(layout_id)})
     if layout.get("id") != str(layout_id):
         raise ToolError("INVALID_TOOL_RESULT")
     # Backend hiện chỉ trả phiên bản đã công bố; nháp nằm trong phiên import.
@@ -397,18 +481,22 @@ async def propose_create_showtime(
 
 @_admin_proposal(Operation.PUBLISH_EVENT)
 async def propose_publish_event(ctx: RunContext[TurnDeps], event_id: UUID) -> dict:
-    """Đề xuất công bố sự kiện DRAFT. → publishEvent"""
+    """Kiểm tra điều kiện và đề xuất công bố sự kiện DRAFT. → publishEvent"""
     await require_ref(ctx.deps, "EVENT", event_id)
-    path = {"event_id": str(event_id)}
-    event = await ctx.deps.backend.read("getAdminEvent", path=path)
-    status = event.get("status")
-    if status not in ("DRAFT", "PUBLISHED", "CANCELLED"):
-        raise ToolError("INVALID_TOOL_RESULT")
-    if status != "DRAFT":
-        raise ToolError("EVENT_LOCKED")
-    title = event.get("title")
-    display = {**path, "title": title} if isinstance(title, str) else path
-    return path, None, display
+    check = await publish_checks(ctx.deps.backend, str(event_id))
+    if any(item.state == "FAIL" for item in check.checks):
+        ctx.deps.blocks.append(check)
+        raise ToolError("EVENT_INCOMPLETE")
+    return {"event_id": str(event_id)}, None, publish_display(check)
+
+
+def publish_display(check):
+    display = check.model_dump(mode="json", exclude={"type"})
+    display["note"] = (
+        "Sau khi công bố, người mua thấy sự kiện ngay. Loại sự kiện, sơ đồ và bật/tắt bán theo khu sẽ khoá; "
+        "giá vẫn sửa được."
+    )
+    return display
 
 
 async def _seat_payload(deps: TurnDeps, showtime_id: UUID, seat_ids: SeatIdList) -> tuple[dict, dict]:

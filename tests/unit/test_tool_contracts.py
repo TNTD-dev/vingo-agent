@@ -133,6 +133,11 @@ async def test_registeredTool_rejectsUnknownRef_beforeHttp(role, name, fn, args,
     monkeypatch.setattr(repositories, "has_ref", AsyncMock(return_value=False))
     backend = AsyncMock()
     deps = TurnDeps(Principal(uuid4(), role, "eval-token"), uuid4(), uuid4(), backend)
+    if name == "propose_event_pricing":
+        # Tool này đòi form đã gửi trước; có form đúng sự kiện thì phải chặn ref lạ trước HTTP.
+        from vingo_agent.schemas.chat import PricingDraft
+
+        deps.pricing_draft = PricingDraft(event_id=args["event_id"], tiers=[], zones=[])
     result = await guarded_tool(name, fn).function(SimpleNamespace(deps=deps), **args)
     assert result["error"]["code"] == "INVALID_REFERENCE"
     assert backend.mock_calls == []

@@ -183,6 +183,8 @@ tools:
 - role: BUYER
   tool: propose_hold_seats
   valid:
+  - B27
+  - B28
   - B04
   - B05
   - B06
@@ -457,6 +459,12 @@ tools:
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
 - role: ADMIN
+  tool: start_new_venue
+  valid:
+  - tests/unit/test_admin_workflows.py::test_startNewVenue_returnsPrefilledForm_withoutBackendCall
+  error:
+  - tests/unit/test_admin_workflows.py::test_startNewVenue_rejectsUnknownUpload
+- role: ADMIN
   tool: propose_seat_layout
   valid:
   - tests/unit/test_admin_workflows.py::test_layoutStagesFilesAndPreviewBeforeConfirm
@@ -530,6 +538,30 @@ tools:
   - tests/integration/test_actions.py::test_textReject_andTextFormPhraseCannotWrite
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
+- role: ADMIN
+  tool: start_new_event
+  valid:
+  - tests/unit/test_event_workflows.py::test_startNewEvent_loadsSelectedLayout_andRejectsUnknownRef
+  error:
+  - tests/unit/test_event_workflows.py::test_startNewEvent_loadsSelectedLayout_andRejectsUnknownRef
+- role: ADMIN
+  tool: start_new_showtime
+  valid:
+  - tests/unit/test_event_workflows.py::test_startNewShowtime_suggestsRelativeTimes_onlyFromStart
+  error:
+  - tests/unit/test_event_workflows.py::test_startNewShowtime_suggestsRelativeTimes_onlyFromStart
+- role: ADMIN
+  tool: start_event_pricing
+  valid:
+  - tests/unit/test_event_workflows.py::test_startEventPricing_mergesSuggestions_andValidatesZones
+  error:
+  - tests/unit/test_event_workflows.py::test_startEventPricing_mergesSuggestions_andValidatesZones
+- role: ADMIN
+  tool: propose_event_pricing
+  valid:
+  - tests/unit/test_event_workflows.py::test_eventPricing_execution_ordersWrites_mapsNewTier_andReportsPartialResult
+  error:
+  - tests/unit/test_event_workflows.py::test_proposeEventPricing_requiresMatchingDraft_andLocksPublishedSales
 guardrails:
   G1:
     allow:
@@ -567,17 +599,12 @@ guardrails:
     allow:
     - tests/unit/test_buyer_read.py::test_getPayment_returnsOpenWithoutPaymentUrl
     deny:
-    - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsBlocksAndPriceEvidence
+    - tests/integration/test_guardrails.py::test_T06_resultValidation_precedesRefsAndBlocks
   G8:
     allow:
     - tests/integration/test_actions.py::test_textConfirm_usesSharedExecutionAndBlocks
     deny:
     - tests/integration/test_actions.py::test_T08_confirmBlocksInvalidAction_withoutWrite
-  G9:
-    allow:
-    - tests/unit/test_eval.py::test_response_acceptsVerifiedFacts
-    deny:
-    - tests/unit/test_turn_loop.py::test_T07_replyNotices_followStreamAndPersist
   G10:
     allow:
     - tests/unit/test_context.py::test_T12_compact_skipsBelowThreshold

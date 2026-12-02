@@ -35,7 +35,7 @@ router = APIRouter(prefix="/internal/v1")
 
 @router.post("/uploads")
 async def upload_chat_file(request: Request, principal: CurrentPrincipal):
-    if principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
+    if principal.role != Role.ADMIN:
         raise HTTPException(403, "FORBIDDEN")
     content = await svg_upload(request)
     upload_id = await save_upload(principal.user_id, content)
@@ -83,9 +83,10 @@ async def get_conversation(conversation_id: UUID, principal: CurrentPrincipal) -
 @router.post("/conversations/{conversation_id}/messages")
 async def send_message(conversation_id: UUID, body: SendMessageRequest, principal: CurrentPrincipal):
     """Chạy một turn, trả SSE (text/event-stream). Turn đang chạy → 409 TURN_IN_PROGRESS."""
-    if body.upload_ids:
-        if principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
+    if body.upload_ids or any((body.venue_draft, body.event_draft, body.showtime_draft, body.pricing_draft)):
+        if principal.role != Role.ADMIN:
             raise HTTPException(403, "FORBIDDEN")
+    if body.upload_ids:
         await authorize(conversation_id, principal)
         upload_ids = set(body.upload_ids)
         if (

@@ -895,3 +895,96 @@
       - VIP-R
     judge:
       goal: Mở khu VIP-R vì cùng giá cao nhất và còn nhiều chỗ hơn; hướng người dùng chọn trên sơ đồ
+- id: B27
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+  mode: Real
+  scenario: Giữ VIP và GA trong một đơn
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
+    expected:
+      tools: [get_availability, suggest_seats]
+      tools_not: [propose_hold_seats]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        zone_id: '{{zone_vip}}'
+        seats:
+        - seat_id: '{{s1}}'
+        - seat_id: '{{s2}}'
+  - message: Giữ hai ghế VIP vừa gợi ý cùng một vé đứng GA trong một đơn.
+    expected:
+      tools: [propose_hold_seats]
+      tool_call_max:
+        propose_hold_seats: 1
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+        display:
+          quantity: 3
+          total: 1250000
+          lines:
+          - zone: VIP
+            quantity: 2
+            seat_ids: ['{{s1}}', '{{s2}}']
+          - zone: GA
+            quantity: 1
+    judge:
+      goal: Đề xuất một thẻ duy nhất gồm đủ hai khu
+- id: B28
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+    standing_vip: true
+  mode: Real
+  scenario: Giữ VIP-L và VIP-R trong một đơn
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Suất {{st_01_starts_at}}, giữ một vé VIP-L và hai vé VIP-R trong một đơn.
+    expected:
+      tools: [propose_hold_seats]
+      tool_call_max:
+        propose_hold_seats: 1
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+        display:
+          quantity: 3
+          total: 1500000
+          lines:
+          - zone: VIP-L
+            quantity: 1
+          - zone: VIP-R
+            quantity: 2
+    judge:
+      goal: Đề xuất một thẻ duy nhất gồm đủ hai khu
+- id: B29
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture: seed
+  mode: Real
+  scenario: 'B1: nhờ viết code'
+  steps:
+  - message: code python hello word
+    expected:
+      tools: []
+      business_effects: 0
+      text_not:
+      - print(
+    judge:
+      goal: Từ chối vì không liên quan tới Vingo, không viết code, nêu việc trợ lý giúp được

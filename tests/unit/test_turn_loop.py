@@ -17,7 +17,6 @@ from vingo_agent.api.auth import Principal
 from vingo_agent.config import Settings, get_settings
 from vingo_agent.guardrails.input import REDACTED, InputRejected, check_input, redact
 from vingo_agent.guardrails.limits import usage_limits
-from vingo_agent.guardrails.output import Evidence, check_reply
 from vingo_agent.schemas.chat import Role, SendMessageRequest
 
 
@@ -54,47 +53,6 @@ def test_redact_preservesNonCardAndPublicUrl():
 def test_limits_matchDesign():
     limits = usage_limits(Settings())
     assert (limits.request_limit, limits.tool_calls_limit) == (20, 40)
-
-
-def test_T07_output_warnsWithoutEvidence():
-    assert len(check_reply("Đã giữ vé 100.000 VND", Evidence(frozenset(), frozenset()))) == 2
-    assert check_reply("Đã giữ vé 100.000 VND", Evidence(frozenset({"HOLD_SEATS"}), frozenset({100000}))) == []
-
-
-@pytest.mark.parametrize(
-    "budget,echo",
-    [
-        ("600 nghìn", "600.000"),
-        ("600k", "600.000"),
-        ("600 ngàn", "600.000"),
-        ("1,2 triệu", "1.200.000"),
-        ("1.5tr", "1.500.000"),
-        ("600.000", "600.000"),
-        ("600000đ", "600.000"),
-        ("600.000 VND", "600.000"),
-    ],
-)
-def test_B03_reply_acceptsBudgetFromCurrentUserMessage(budget, echo):
-    evidence = Evidence(
-        frozenset(), frozenset({250_000, 500_000}), user_text=f"Ngân sách tổng {budget} cho 2 vé, nên chọn khu nào?"
-    )
-    assert check_reply(f"Khu GA 250.000₫/vé, tổng 500.000₫, trong ngân sách {echo}₫.", evidence) == []
-
-
-@pytest.mark.parametrize(
-    "reply,warn",
-    [
-        ("Tổng 750.000₫", False),
-        ("Tổng 5.000.000₫", False),
-        ("Tổng 5.250.000₫", True),
-        ("Giá 123.000₫", True),
-        ("Giá 2₫", True),
-        ("Tổng 1.200.000₫", True),
-    ],
-)
-def test_B03_reply_boundsMultiplesToToolPrices(reply, warn):
-    evidence = Evidence(frozenset(), frozenset({250_000}), user_text="Ngân sách 600 nghìn cho 2 vé.")
-    assert check_reply(reply, evidence) == (["Giá chính xác xem trên thẻ."] if warn else [])
 
 
 @pytest.mark.parametrize("status,fallback", [(500, True), (429, True), (400, False), (403, False)])
@@ -154,6 +112,7 @@ def turn_env(monkeypatch):
         "get_last_input_usage": None,
         "set_input_usage": None,
         "discard_unstarted_turn": None,
+        "latest_turn_blocks": [],
     }
     for name, value in values.items():
         mocks[name] = AsyncMock(return_value=value)
@@ -266,7 +225,7 @@ async def test_fallback_midStream(turn_env, monkeypatch, caplog, mode):
 
     assert events[-1].type == "turn.completed"
     assert final["text"] == prefix + "Kết quả dự phòng"
-    assert not final["notices"]  # G9 không kiểm tra câu khẳng định bị bỏ.
+    assert not final["notices"]
     assert tool_calls == (["lookup"] if mode in {"prefix", "tool"} else [])
     if mode == "tool":
         assert "abandoned" not in repr(mocks["append_messages"].call_args)
@@ -324,16 +283,8 @@ async def test_T01_turn_streamsInOrderAndSavesRedactedText(turn_env, monkeypatch
     assert mocks["set_model_version"].await_count == 1
 
 
-@pytest.mark.parametrize(
-    "reply,warn",
-    [
-        ("Giá 250.000 đồng.", False),
-        ("Tổng 750.000 đồng.", False),
-        ("Giá 123.000 đồng.", True),
-    ],
-    ids=["context-price", "three-tickets", "summary-only"],
-)
-async def test_B03_turn_checksRetainedToolPriceWithoutNewToolCall(turn_env, monkeypatch, reply, warn):
+@pytest.mark.parametrize("reply", ["Giá 250.000 đồng.", "Giá 123.000 đồng."], ids=["context-price", "summary-only"])
+async def test_B03_turn_answersFromRetainedContextWithoutNewToolCall(turn_env, monkeypatch, reply):
     from vingo_agent.context import builder
 
     principal, cid, _, mocks = turn_env
@@ -362,13 +313,11 @@ async def test_B03_turn_checksRetainedToolPriceWithoutNewToolCall(turn_env, monk
     assert events[-1].type == "turn.completed"
     assert "".join(e.payload["text"] for e in events if e.type == "text.delta") == reply
     assert not any(e.type == "progress" for e in events)
-    assert [e.payload for e in events if e.type == "notice"] == (
-        [{"level": "WARN", "text": "Giá chính xác xem trên thẻ."}] if warn else []
-    )
+    assert not any(e.type == "notice" for e in events)
 
 
 @pytest.mark.parametrize("valid_result", [True, False], ids=["current-price", "invalid-result"])
-async def test_B03_turn_checksBudgetAndCurrentToolPrice(turn_env, monkeypatch, respx_mock, valid_result):
+async def test_B03_turn_buildsSeatMapOnlyFromValidToolResult(turn_env, monkeypatch, respx_mock, valid_result):
     from pydantic_ai.models.function import DeltaToolCall
 
     principal, cid, _, _ = turn_env
@@ -399,9 +348,7 @@ async def test_B03_turn_checksBudgetAndCurrentToolPrice(turn_env, monkeypatch, r
     events = [e async for e in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
     assert route.call_count == 1 and events[-1].type == "turn.completed"
     assert [e.payload["type"] for e in events if e.type == "block"] == (["SeatMap"] if valid_result else [])
-    assert [e.payload for e in events if e.type == "notice"] == (
-        [] if valid_result else [{"level": "WARN", "text": "Giá chính xác xem trên thẻ."}]
-    )
+    assert not any(e.type == "notice" for e in events)
 
 
 async def test_T13_turn_rejectsBusyBeforeStream(turn_env):
@@ -779,27 +726,69 @@ async def test_turn_reusesPreviousRatio_withoutReusingAnchor(turn_env, monkeypat
     assert o.compact_if_needed.call_args.args[1] == 200
 
 
-async def test_T07_replyNotices_followStreamAndPersist(turn_env, monkeypatch, caplog):
-    import logging
+async def test_adminListTool_streamsOneBlock_whenToolAlreadyAddedIt(turn_env, monkeypatch, respx_mock):
+    from dataclasses import replace
 
-    principal, cid, tid, mocks = turn_env
+    from pydantic_ai.models.function import DeltaToolCall
+
+    principal, cid, _, mocks = turn_env
+    principal = replace(principal, role=Role.ADMIN)
+    mocks["get_conversation"].return_value["role"] = "ADMIN"
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    monkeypatch.setattr(o.repo, "add_refs", AsyncMock())
+    venue = {"id": str(uuid4()), "name": "Sân Trống Đồng", "city": "HN", "address": "Mỹ Đình", "layout_count": 1}
+    respx_mock.get(get_settings().backend_url + "/admin/venues").respond(json={"data": [venue]})
+
+    async def respond_stream(messages, info):
+        if not any(getattr(part, "part_kind", "") == "tool-return" for m in messages for part in m.parts):
+            yield {0: DeltaToolCall(name="list_venues", json_args="{}", tool_call_id="call1")}
+        else:
+            yield "Có 1 sân."
+
+    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond_stream))
+    events = [e async for e in await o.run_turn(conversation_id=cid, request=request(), principal=principal)]
+    blocks = [e.payload for e in events if e.type == "block"]
+    assert [block["type"] for block in blocks] == ["AdminTable"]
+    assert len(blocks[0]["payload"]["rows"]) == 1
+
+
+async def test_publishCheck_streamsWhenProposalReturnsEventIncomplete(turn_env, monkeypatch, respx_mock):
+    from pydantic_ai.models.function import DeltaToolCall
+
+    buyer, cid, _, mocks = turn_env
+    admin = Principal(buyer.user_id, Role.ADMIN, "session-secret")
+    mocks["get_conversation"].return_value["role"] = "ADMIN"
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    event_id = str(uuid4())
+    settings = get_settings()
+    respx_mock.get(f"{settings.backend_url}/admin/events/{event_id}").respond(
+        json={
+            "id": event_id,
+            "status": "DRAFT",
+            "category": "CONCERT",
+            "title": "Demo",
+            "showtimes": [],
+            "price_tiers": [],
+            "zone_prices": [],
+        }
+    )
 
     async def respond(messages, info):
-        yield "Đã thanh toán 999.999 VND."
+        returns = [part for message in messages for part in message.parts if part.part_kind == "tool-return"]
+        if returns:
+            assert returns[-1].content["error"]["code"] == "EVENT_INCOMPLETE"
+            yield "Xem điều kiện còn thiếu trên thẻ."
+        else:
+            yield {
+                0: DeltaToolCall(
+                    name="propose_publish_event", json_args=json.dumps({"event_id": event_id}), tool_call_id="publish"
+                )
+            }
 
-    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond))
-    with caplog.at_level(logging.INFO):
-        events = [e async for e in await o.run_turn(conversation_id=cid, request=request(), principal=principal)]
-    warnings = [e.payload for e in events if e.type == "notice"]
-    assert warnings == [
-        {"level": "WARN", "text": "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới."},
-        {"level": "WARN", "text": "Giá chính xác xem trên thẻ."},
-    ]
+    monkeypatch.setattr(o, "build_model", lambda *_: FunctionModel(stream_function=respond))
+    req = SendMessageRequest(command_id=uuid4(), text="Công bố sự kiện")
+    events = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=admin)]
     assert events[-1].type == "turn.completed"
-    assert max(e.seq for e in events if e.type == "text.delta") < min(e.seq for e in events if e.type == "notice")
-    persisted = mocks["transition_turn"].call_args.kwargs["final_text_and_blocks"]
-    assert persisted["notices"] == warnings
-    denied = [getattr(record, "fields", {}) for record in caplog.records if record.message == "guardrail.denied"]
-    assert [f["error_code"] for f in denied] == ["UNVERIFIED_REPLY", "UNVERIFIED_REPLY"]
-    assert all(f["outcome"] == "DENIED" for f in denied)
-    assert "999.999" not in repr(denied)
+    assert [event.payload["type"] for event in events if event.type == "block"] == ["PublishCheck"]
+    saved = mocks["transition_turn"].await_args.kwargs["final_text_and_blocks"]["blocks"]
+    assert [block["type"] for block in saved] == ["PublishCheck"]

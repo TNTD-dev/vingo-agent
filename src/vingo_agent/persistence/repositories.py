@@ -245,6 +245,24 @@ async def get_turn(turn_id):
         return (await conn.execute(select(m.turn).where(m.turn.c.id == turn_id))).mappings().one_or_none()
 
 
+async def latest_turn_blocks(conversation_id, *, matching_block: dict | None = None) -> list[dict]:
+    final = m.turn.c.final_text_and_blocks
+    blocks = final["blocks"]
+    condition = (
+        blocks.contains([matching_block])
+        if matching_block is not None
+        else or_(func.jsonb_array_length(blocks) > 0, final.has_key("submitted_form"))
+    )
+    async with transaction() as conn:
+        result = await conn.scalar(
+            select(blocks)
+            .where(m.turn.c.conversation_id == conversation_id, condition)
+            .order_by(m.turn.c.created_at.desc(), m.turn.c.id.desc())
+            .limit(1)
+        )
+    return result or []
+
+
 async def get_messages(conversation_id):
     async with transaction() as conn:
         return (

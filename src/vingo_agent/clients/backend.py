@@ -12,13 +12,14 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from string import Formatter
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 from opentelemetry.trace import StatusCode
 
 from vingo_agent.config import Settings
-from vingo_agent.observability.tracing import span
+from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.schemas.errors import BackendErrorCode
 
 
@@ -225,11 +226,22 @@ class BackendClient:
             retry_count=retry_count,
             **{"http.method": spec.method, "http.route": spec.path},
         ) as trace:
+            # Chỉ ghi path, query, body, form và tên file; không bao giờ ghi header (chứa agent token).
+            files = kwargs.get("files")
+            sent = {
+                "path": urlsplit(url).path,
+                "query": kwargs.get("params"),
+                "body": kwargs.get("json"),
+                "form": kwargs.get("data"),
+                "files": [f"{name}: {meta[0]}" for name, meta in files] if files else None,
+            }
+            set_content(trace, input={key: value for key, value in sent.items() if value})
             try:
                 response = await self._http.request(spec.method, url, **kwargs)
             except httpx.RequestError:
                 trace.set_attribute("outcome", "NETWORK_ERROR")
                 raise
+            set_content(trace, output=response.text)
             trace.set_attribute("http.status_code", response.status_code)
             trace.set_attribute("outcome", str(response.status_code))
             if response.is_error:
