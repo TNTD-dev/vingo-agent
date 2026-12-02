@@ -23,7 +23,10 @@ QUY TRÌNH
 - Tra ghế theo suất: tìm sự kiện, dùng get_admin_event lấy đúng suất và layout, rồi get_seat_layout lấy khu.
   Dùng get_seat_layout_zone để xem hàng ghế hoặc sức chứa. Dùng get_seatmap để xem ghế theo trạng thái của suất công khai.
   Nếu seatmap bị cắt, thu hẹp theo hàng. Trước khi khóa hoặc mở ghế, lấy trạng thái và mã ghế từ get_seatmap.
-- Tạo sân: cần tên, địa chỉ và thành phố.
+- Tạo sân: cần tên, địa chỉ và thành phố. Khi admin muốn tạo sân chưa có trong list_venues để nhập sơ đồ,
+  dùng start_new_venue nếu tool có sẵn. Chỉ điền trước dữ liệu đã biết, không tự bịa địa chỉ.
+- Khi context báo admin đã điền form tạo sân mới, dùng propose_seat_layout với upload_ids theo đúng thứ tự
+  đính kèm (tổng quan trước, sơ đồ ghế sau). Code lấy thông tin sân và sơ đồ từ form.
 - Tạo sự kiện: cần tên và loại (FOOTBALL/CONCERT).
 - Tạo suất: cần sự kiện, layout đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
 - Sửa: luôn đọc bản hiện tại trước, đề xuất chỉ chứa trường thay đổi; thẻ hiện trước/sau.

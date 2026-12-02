@@ -1,11 +1,13 @@
-"""Payload của 12 loại block (V2.3 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
+"""Payload của 14 loại block (V2.3 mục 3.3). Block chỉ do code dựng từ kết quả tool đã lọc, model không tạo."""
 
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, StrictInt
+
+from vingo_agent.schemas.chat import LayoutType
 
 
 class EventItem(BaseModel):
@@ -163,6 +165,68 @@ class AdminTable(BaseModel):
     rows: list[list[object]]
 
 
+class VenueFormPrefill(BaseModel):
+    name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    city: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    layout_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    layout_type: LayoutType | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class VenueForm(BaseModel):
+    type: Literal["VenueForm"] = "VenueForm"
+    prefill: VenueFormPrefill
+    upload_ids: list[UUID]
+
+
+class VenueImportVenue(BaseModel):
+    venue_id: UUID | None
+    name: str
+    address: str
+    city: str
+
+
+class VenueImportIssue(BaseModel):
+    reason: str
+    message: str
+    layer_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class VenueImportFile(BaseModel):
+    role: Literal["OVERVIEW", "SEAT_LAYOUT"]
+    name: str
+    status: Literal["UPLOADED", "VALIDATED", "INVALID"]
+    issues: list[VenueImportIssue] = Field(default_factory=list)
+
+
+class VenueImportZone(BaseModel):
+    code: str
+    label: str
+    kind: Literal["SEATED", "STANDING"]
+    capacity: StrictInt = Field(ge=0)
+    seat_count: StrictInt = Field(ge=0)
+    svg_id: str
+
+
+class VenueImportSummary(BaseModel):
+    zones: int
+    seats: int
+
+
+class VenueImportPreview(BaseModel):
+    type: Literal["VenueImportPreview"] = "VenueImportPreview"
+    session_id: UUID
+    revision: StrictInt = Field(ge=0)
+    valid: StrictBool
+    venue: VenueImportVenue
+    layout_name: str
+    layout_type: LayoutType
+    files: list[VenueImportFile]
+    zones: list[VenueImportZone]
+    gates_count: int
+    issues: list[VenueImportIssue]
+    summary: VenueImportSummary
+
+
 class ConfirmForm(StrEnum):
     BUYER = "BUYER"
 
@@ -211,6 +275,8 @@ Block = (
     | TicketList
     | StatCards
     | AdminTable
+    | VenueForm
+    | VenueImportPreview
     | ConfirmAction
     | ActionResult
 )
