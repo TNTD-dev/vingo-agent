@@ -17,7 +17,6 @@ from vingo_agent.actions import proposals as pending
 from vingo_agent.actions.proposals import Operation
 from vingo_agent.actions.specs.admin_updates import FOOTBALL_FIELDS, SHOWTIME_TIMES, read_target, snapshot, venue_city
 from vingo_agent.actions.specs.admin_workflows import read_event
-from vingo_agent.config import get_settings
 from vingo_agent.persistence import repositories as repo
 from vingo_agent.schemas.blocks import ConfirmAction
 from vingo_agent.schemas.chat import Role
@@ -340,9 +339,7 @@ def _admin_proposal(operation: Operation):
             deps = ctx.deps
             backend_operation = pending.BACKEND_OPERATION[operation]
             try:
-                if deps.principal.role != Role.ADMIN or (
-                    operation in pending.ADMIN_WORKFLOWS and not get_settings().agent_admin_workflows_enabled
-                ):
+                if deps.principal.role != Role.ADMIN:
                     raise ToolError("FORBIDDEN")
                 path, body, display, *snapshot_fields = await tool(ctx, *args, **kwargs)
                 payload = {"path": path, "body": body}

@@ -81,7 +81,6 @@ def test_eventDrafts_rejectInvalidFields_andMultipleDrafts(mutate):
 
 @pytest.fixture
 def setup_event(monkeypatch):
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
     get_settings.cache_clear()
     create = AsyncMock(return_value=(uuid4(), 1))
     monkeypatch.setattr(pending, "create", create)
@@ -720,19 +719,6 @@ async def test_afterShowtimeOrPricing_opensNextStep_withoutWritingToBackend(setu
     if state != "ready":
         e.create.assert_not_awaited()
     e.backend.write.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [pending.Operation.CREATE_EVENT, pending.Operation.CREATE_SHOWTIME, pending.Operation.UPDATE_EVENT_PRICING],
-)
-async def test_eventSuccessHooks_areSkipped_whenWorkflowsDisabled(setup_event, monkeypatch, operation):
-    e = setup_event
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "false")
-    get_settings.cache_clear()
-    assert await run_event_hook(e, operation) is None
-    e.backend.read.assert_not_awaited()
-    e.create.assert_not_awaited()
 
 
 async def test_saveCreateEvent_keepsSuccess_whenBuildingNextFormFails(setup_event, monkeypatch):

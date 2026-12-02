@@ -469,9 +469,8 @@ Mọi tool đều được code và test. Tool chưa READY nằm trong `AGENT_DI
 
 | Trạng thái | Tool | Điều kiện để bật |
 |---|---|---|
-| **READY** | Toàn bộ tool đọc Buyer/Admin trừ `start_new_venue`, `start_new_event`, `start_new_showtime`, `start_event_pricing`, 4 đề xuất Buyer, `propose_create_event`, `propose_create_showtime`, `propose_publish_event`, `propose_block_seats`, `propose_unblock_seats`, `propose_admin_resend_ticket`, `propose_create_venue`, 2 tool quyết định | — |
+| **READY** | Toàn bộ tool đọc Buyer/Admin (gồm tool form `start_new_venue`, `start_new_event`, `start_new_showtime`, `start_event_pricing`), 4 đề xuất Buyer, `propose_cancel_event`, `propose_cancel_showtime`, `propose_seat_layout`, `propose_update_event_visibility`, `propose_update_zone_sales`, `propose_event_pricing`, `propose_create_event`, `propose_create_showtime`, `propose_publish_event`, `propose_block_seats`, `propose_unblock_seats`, `propose_admin_resend_ticket`, `propose_create_venue`, 2 tool quyết định | — |
 | **READY, kiểm `before`** | `propose_update_venue`, `propose_update_event`, `propose_update_showtime`, `propose_update_price_tiers`, `propose_add_tier_price`, `propose_update_zone_prices` | Eval A12–A14 đạt. Nên có version/ETag ở backend để đóng khoảng hở (mục 11) |
-| **BẬT THEO CẤU HÌNH** | `propose_cancel_event`, `propose_cancel_showtime`, `propose_seat_layout`, `propose_update_event_visibility`, `propose_update_zone_sales`, `start_new_venue`, `start_new_event`, `start_new_showtime`, `start_event_pricing`, `propose_event_pricing` | Copilot V2.3, route upload, backend visibility và quản lý bán theo khu đã chạy; bật `AGENT_ADMIN_WORKFLOWS_ENABLED` |
 | **NEEDS_PLATFORM** | poster tải từ máy | Luồng upload và cập nhật poster trong chat |
 
 ## 5. Quyền và an toàn (guardrails)
@@ -723,7 +722,7 @@ Thẻ huỷ có `"confirm_phrase":"<tên sự kiện hoặc giờ suất>"`: web
 5. Ghi MESSAGE `SYSTEM_EVENT` `{operation, status, code?, ids, completed_steps?}`; thêm Ref cho ID mới (ví dụ `order_id`); phát block `ActionResult` + block kết quả.
 6. **Hold thành công:** code tự tạo đề xuất `CREATE_PAYMENT` cho đơn vừa tạo, phát `OrderSummary` + `ConfirmAction` có form. Nếu `total_amount` khác snapshot (ghế đôi hoặc giá vừa đổi) → thêm `notice WARN` nêu tổng mới; user có thể hủy đơn.
 7. **Payment thành công:** phát `PaymentLink` (URL chỉ tới web, không vào model). Trạng thái PAID chỉ do IPN/querydr của backend; chat biết khi user hỏi lại (`get_payment`/`get_order`).
-8. **Copilot sự kiện** (`AGENT_ADMIN_WORKFLOWS_ENABLED`): tạo bản nháp mở form suất diễn. Thêm suất mở form giá nếu khu bật bán còn thiếu giá. Khi giá đã đủ hoặc vừa lưu cấu hình giá, code kiểm tra điều kiện công bố: còn điều kiện thiếu thì phát `PublishCheck`, đủ điều kiện thì tạo `ConfirmAction` để admin xác nhận công bố. Sự kiện đã công bố không có đề xuất công bố lại. Các bước này xuất hiện ngay trong kết quả xác nhận; lỗi khi dựng bước tiếp theo vẫn giữ kết quả thao tác đã thành công.
+8. **Copilot sự kiện**: tạo bản nháp mở form suất diễn. Thêm suất mở form giá nếu khu bật bán còn thiếu giá. Khi giá đã đủ hoặc vừa lưu cấu hình giá, code kiểm tra điều kiện công bố: còn điều kiện thiếu thì phát `PublishCheck`, đủ điều kiện thì tạo `ConfirmAction` để admin xác nhận công bố. Sự kiện đã công bố không có đề xuất công bố lại. Các bước này xuất hiện ngay trong kết quả xác nhận; lỗi khi dựng bước tiếp theo vẫn giữ kết quả thao tác đã thành công.
 
 **Tra khi không rõ kết quả:**
 

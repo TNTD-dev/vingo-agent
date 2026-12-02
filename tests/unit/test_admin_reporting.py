@@ -399,6 +399,7 @@ async def test_reporting_turn_usesRealRegistryProjectionAndSse_withoutDatabaseOr
         "set_model_version": None,
         "get_last_input_usage": None,
         "set_input_usage": None,
+        "latest_turn_blocks": [],
     }
     mocks = {}
     for key, value in values.items():
