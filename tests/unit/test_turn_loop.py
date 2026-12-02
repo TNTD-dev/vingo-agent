@@ -112,6 +112,7 @@ def turn_env(monkeypatch):
         "get_last_input_usage": None,
         "set_input_usage": None,
         "discard_unstarted_turn": None,
+        "latest_turn_blocks": [],
     }
     for name, value in values.items():
         mocks[name] = AsyncMock(return_value=value)
