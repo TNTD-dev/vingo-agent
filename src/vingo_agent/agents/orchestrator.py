@@ -40,7 +40,6 @@ from vingo_agent.context.compaction import compact_if_needed
 from vingo_agent.context.tokens import TokenEstimator, text_chars
 from vingo_agent.guardrails.input import InputRejected, check_input, redact
 from vingo_agent.guardrails.limits import usage_limits
-from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, revenue_amounts
 from vingo_agent.observability.logging import denied, log_event
 from vingo_agent.observability.tracing import set_content, span
 from vingo_agent.persistence import repositories as repo
@@ -75,23 +74,6 @@ def filtered(value):
     if isinstance(value, list):
         return [filtered(v) for v in value]
     return value
-
-
-def amounts_in(value):
-    amounts = set()
-    if isinstance(value, dict):
-        amounts.update(revenue_amounts(value))
-        for key, item in value.items():
-            if (
-                key in {"price", "price_from", "amount", "total", "subtotal", "total_amount", "unit_price"}
-                and type(item) is int
-            ):
-                amounts.add(item)
-            amounts.update(amounts_in(item))
-    elif isinstance(value, list):
-        for item in value:
-            amounts.update(amounts_in(item))
-    return amounts
 
 
 def progress_step(name: str) -> str:
@@ -183,9 +165,8 @@ async def run_turn(*, conversation_id, request, principal):
                 user_content = {"text": text}
                 if upload_ids:
                     user_content["upload_ids"] = [str(value) for value in upload_ids]
-                blocks, messages, amounts = {}, [{"kind": "USER", "content": user_content}], set()
+                blocks, messages = {}, [{"kind": "USER", "content": user_content}]
                 notices = []
-                succeeded = set()
                 announced = {}  # tên tool -> số lần đã báo progress sớm
                 model_version = None
                 last_input_tokens = last_input_chars = None
@@ -464,8 +445,6 @@ async def run_turn(*, conversation_id, request, principal):
                                                             },
                                                         }
                                                     )
-                                                    if isinstance(result, dict) and result.get("ok") is True:
-                                                        amounts.update(amounts_in(result))
                                                     # Tool Buyer và tool đọc Admin tự thêm block; chỉ dựng khi chưa có.
                                                     if (
                                                         principal.role != "BUYER"
@@ -489,17 +468,6 @@ async def run_turn(*, conversation_id, request, principal):
                                                         ]
                                                     for block in deps.blocks:
                                                         data = block.model_dump(mode="json")
-                                                        if (
-                                                            principal.role == "BUYER"
-                                                            and item.part.tool_name == "confirm_pending_action"
-                                                        ):
-                                                            amounts.update(amounts_in(data))
-                                                            if (
-                                                                data["type"] == "ActionResult"
-                                                                and data["status"] == "SUCCEEDED"
-                                                                and data["operation"] in {"HOLD_SEATS", "CANCEL_ORDER"}
-                                                            ):
-                                                                succeeded.add(data["operation"])
                                                         payload = {"type": data.pop("type"), "payload": data}
                                                         blocks[payload["type"]] = payload
                                                         if principal.role != "BUYER" or payload["type"] != "SeatMap":
@@ -513,23 +481,6 @@ async def run_turn(*, conversation_id, request, principal):
                                     responses = [m for m in run.result.new_messages() if isinstance(m, ModelResponse)]
                                     if responses:
                                         model_version = responses[-1].model_name
-                        with span("response.check", kind="GUARDRAIL") as check_trace:
-                            _, context_rows = await repo.load_context(conversation_id)
-                            for row in context_rows:
-                                if row["kind"] == "TOOL_RESULT":
-                                    result = row["content"].get("result")
-                                    if isinstance(result, dict) and result.get("ok") is True:
-                                        amounts.update(amounts_in(result))
-                            warnings = check_reply(
-                                final_text, Evidence(frozenset(succeeded), frozenset(amounts), user_text=text)
-                            )
-                            check_trace.set_attribute("warnings", len(warnings))
-                            check_trace.set_attribute("warning_types", [WARNING_TYPES[warning] for warning in warnings])
-                        for warning in warnings:
-                            denied("UNVERIFIED_REPLY")
-                            notice = {"level": "WARN", "text": warning}
-                            notices.append(notice)
-                            yield event("notice", notice)
                         state = (
                             "AWAITING_CONFIRMATION" if await repo.get_pending_action(conversation_id) else "COMPLETED"
                         )

@@ -86,7 +86,8 @@ def check_coverage(path: Path = ROOT / "coverage.yaml"):
                     {"role": role.value, "tool": name, "status": "MISSING", "problems": ["UNMAPPED_REGISTRY_TOOL"]}
                 )
     guards = []
-    for name in [f"G{i}" for i in range(1, 12)]:
+    # G9 (kiểm câu trả lời) đã bỏ ngày 02/12/2026; giữ nguyên số hiệu các điểm kiểm còn lại.
+    for name in [f"G{i}" for i in range(1, 12) if i != 9]:
         entry = mapping.get("guardrails", {}).get(name, {})
         problems = []
         for direction in ("allow", "deny"):
