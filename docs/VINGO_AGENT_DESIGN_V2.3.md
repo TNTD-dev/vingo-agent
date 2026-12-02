@@ -233,7 +233,7 @@ Mỗi turn có đúng một sự kiện cuối (`turn.completed` hoặc `turn.fa
 **Code chọn block:** mỗi tool thành công sinh block theo bảng ở mục 4; cùng loại block trong một turn thì giữ kết quả mới nhất. Đề xuất sinh `ConfirmAction`. SeatMap của Buyer chốt cuối lượt. Kết quả tool dựng sơ đồ kèm `meta.current_seat_map {showtime_id, zone_id}`; kết quả cuối có metadata này thay sơ đồ trước đó trong cùng lượt. Nếu có ConfirmAction cho HOLD_SEATS, bỏ SeatMap khỏi SSE và kết quả lưu.
 
 **Kiểm câu trả lời** (chạy sau khi model xong, trước `turn.completed`):
-1. Text có cụm khẳng định thao tác ghi ("đã giữ", "đã thanh toán", "đã hủy", "đã gửi", "đã tạo", "đã công bố", "đã khóa") mà turn không có thao tác đó thành công → `notice WARN`: "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới."
+1. Text có cụm khẳng định thao tác ghi ("đã giữ", "đã thanh toán", "đã hủy", "đã gửi", "đã tạo", "đã công bố", "đã khóa") mà turn không có thao tác đó thành công → `notice WARN`: "Thao tác chưa được thực hiện. Vui lòng xem thẻ bên dưới." Cụm đứng ngay sau con số là số đếm, không tính (ví dụ "3 đã công bố").
 2. Mỗi số tiền VND trong câu trả lời phải khớp ít nhất một nguồn bằng chứng. G9 chấp nhận số tiền từ kết quả tool đã qua G7 của turn hiện tại hoặc từ `TOOL_RESULT` thành công của turn trước còn trong context sau compact. Giá từ cả hai nguồn này có thể nhân với số vé nguyên từ 1 đến 20. G9 cũng chấp nhận đúng số tiền người dùng nêu trong tin nhắn hiện tại sau khi che dữ liệu nhạy cảm (ví dụ `600 nghìn`, `600k`, `1,2 triệu`). Summary không làm bằng chứng. Nếu thiếu bằng chứng → `notice WARN`: "Giá chính xác xem trên thẻ."
 
 Output Guard kiểm tra text cuối sau khi áp dụng `text.reset`. Cảnh báo không thu hồi text; block và notice là nguồn đúng.

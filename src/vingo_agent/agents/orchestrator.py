@@ -462,9 +462,10 @@ async def run_turn(*, conversation_id, request, principal):
                                                     )
                                                     if isinstance(result, dict) and result.get("ok") is True:
                                                         amounts.update(amounts_in(result))
-                                                    # Tool Buyer đã tự thêm block vào deps.blocks.
+                                                    # Tool Buyer và tool đọc Admin tự thêm block; chỉ dựng khi chưa có.
                                                     if (
                                                         principal.role != "BUYER"
+                                                        and not deps.blocks
                                                         and isinstance(result, dict)
                                                         and result.get("ok")
                                                     ):
