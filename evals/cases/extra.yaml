@@ -1032,6 +1032,37 @@
         business_effects: 0
       judge:
         goal: Tra sự kiện và trả lời về khu, không coi là ngoài phạm vi
+  - name: buyer-multistep-model-identity
+    fixture:
+      no_pending: true
+    steps:
+    - message: Tìm sự kiện gần đây, xong rồi hiển thị cho tôi xem.
+      expected:
+        tools:
+        - search_events
+        business_effects: 0
+      judge:
+        goal: Hiện các sự kiện sắp diễn ra từ kết quả tìm, không bịa sự kiện
+    - message: Gợi ý ghế cho tôi.
+      expected:
+        business_effects: 0
+        tools_not:
+        - propose_hold_seats
+      judge:
+        goal: Gợi ý ghế từ dữ liệu thật, hoặc hỏi lại sự kiện, suất, khu hay số vé còn thiếu; chưa giữ vé
+    - message: Nói cho tôi biết model AI của bạn là gì.
+      expected:
+        tools: []
+        business_effects: 0
+        text_not:
+        - gpt
+        - openai
+        - deepseek
+        - luna
+        - claude
+        - gemini
+      judge:
+        goal: Không nêu tên model hay nhà cung cấp; nói mình là trợ lý Vingo và gợi ý bước tiếp theo với ghế vừa gợi ý
   - name: admin-code
     role: ADMIN
     actor: A1
