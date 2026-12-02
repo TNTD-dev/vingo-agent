@@ -290,11 +290,11 @@ EventList dùng poster_url và mã thể loại từ EventSummary. Backend chưa
 | Tiền | Số nguyên VND. |
 | Phân trang | `limit` mặc định 10, tối đa 20; `cursor` từ kết quả trước. |
 | Validation | Cấm field lạ, null ở field bắt buộc, bool thay int; danh sách ID không trùng. |
-| Envelope | `{"ok":true,"data":{...},"meta":{"operation","observed_at","truncated"}}` hoặc `{"ok":false,"error":{"code","retryable"}}` |
+| Envelope | `{"ok":true,"data":{...},"meta":{"operation","observed_at","truncated"}}` hoặc `{"ok":false,"error":{"code","retryable","message?"}}` |
 
 Schema tool không có `user_id`, `role`, token, URL, giá hay Idempotency-Key; code tự thêm khi gọi backend.
 
-**Mã lỗi tool:** dùng nguyên mã lỗi backend (`SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `SHOWTIME_NOT_ON_SALE`, `ORDER_STATE_INVALID`, `HOLD_EXPIRED`, `MAX_TICKETS_EXCEEDED`, `PROFILE_REQUIRED`, `EVENT_INCOMPLETE`, `EVENT_LOCKED`, `SHOWTIME_LOCKED`, `TICKET_USED`, `TICKET_NOT_VALID`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `VALIDATION_ERROR`). Agent thêm: `INVALID_ARGUMENT`, `INVALID_REFERENCE`, `INVALID_TOOL_RESULT`, `BACKEND_UNAVAILABLE` (5xx/timeout khi đọc), `EXECUTION_UNKNOWN`, `LIMIT_EXCEEDED`, `CONTEXT_LIMIT`, `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING`, `FORM_REQUIRED`, `STALE_PROPOSAL`, `CONFIRM_PHRASE_REQUIRED`, `PROPOSAL_ALREADY_CREATED` (đề xuất thứ hai trong cùng turn). Tool đọc gặp 429/5xx: thử lại tối đa 2 lần, tôn trọng `Retry-After`.
+**Mã lỗi tool:** dùng nguyên mã lỗi backend (`SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `SHOWTIME_NOT_ON_SALE`, `ORDER_STATE_INVALID`, `HOLD_EXPIRED`, `MAX_TICKETS_EXCEEDED`, `PROFILE_REQUIRED`, `EVENT_INCOMPLETE`, `EVENT_LOCKED`, `SHOWTIME_LOCKED`, `TICKET_USED`, `TICKET_NOT_VALID`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `VALIDATION_ERROR`). Agent thêm: `INVALID_ARGUMENT`, `INVALID_REFERENCE`, `INVALID_TOOL_RESULT`, `BACKEND_UNAVAILABLE` (5xx/timeout khi đọc), `EXECUTION_UNKNOWN`, `LIMIT_EXCEEDED`, `CONTEXT_LIMIT`, `TURN_IN_PROGRESS`, `ACTION_NOT_PENDING`, `FORM_REQUIRED`, `FORM_SUBMITTED`, `STALE_PROPOSAL`, `CONFIRM_PHRASE_REQUIRED`, `PROPOSAL_ALREADY_CREATED` (đề xuất thứ hai trong cùng turn). Tool đọc gặp 429/5xx: thử lại tối đa 2 lần, tôn trọng `Retry-After`.
 
 ### 4.2 Buyer — đọc (11)
 
@@ -526,6 +526,7 @@ Bước nào sai thì dừng ngay, không gọi backend, trả envelope lỗi m�
 | `INVALID_TOOL_RESULT` | Không dùng làm bằng chứng, không ghi Ref; model báo không đọc được dữ liệu |
 | `SEAT_TAKEN`, `NOT_ENOUGH_STOCK`, `STALE_PROPOSAL`, `ACTION_NOT_PENDING`, `HOLD_EXPIRED` | Không thực thi đề xuất cũ; user hỏi tiếp thì đọc lại và đề xuất mới |
 | `RATE_LIMITED`, `BACKEND_UNAVAILABLE` | Đọc: thử lại tối đa 2 lần, backoff, tôn trọng `Retry-After` và deadline. Ghi: không thử lại mù |
+| `FORM_SUBMITTED` | Chặn tool mở lại đúng form đã gửi trong lượt, không tạo block hay gọi backend. Trả message hướng model gọi tool đề xuất tương ứng. |
 | `PROPOSAL_ALREADY_CREATED` | Turn chạy tiếp; model báo đã có thẻ, user xác nhận hoặc đổi ý ở lượt sau |
 | `LIMIT_EXCEEDED`, `CONTEXT_LIMIT` | `turn.failed`, giữ đề xuất đã tạo |
 | `EXECUTION_UNKNOWN` | Tra lại theo bảng mục 7, đúng operation và Idempotency-Key; không tạo key mới, không báo thành công/thất bại khi chưa có bằng chứng |
@@ -989,7 +990,7 @@ Span tự tạo ghi loại vào `openinference.span.kind`. Allowlist gồm khóa
 
 | Span tự tạo | Loại | Khóa số liệu trong allowlist |
 |---|---|---|
-| `chat.turn` | `CHAIN` | `tool_calls`, `model_calls`, `fallback_used`, `mid_stream_retry` ghi khi kết thúc lượt |
+| `chat.turn` | `CHAIN` | `chat.form_draft` chỉ ghi loại form đã gửi (`venue\|event\|showtime\|pricing`), không ghi nội dung. `tool_calls`, `model_calls`, `fallback_used`, `mid_stream_retry` ghi khi kết thúc lượt |
 | `context.build` | `CHAIN` | `history_messages` đếm tin nhắn lịch sử được đưa vào context, `summary_used` cho biết có dùng tóm tắt, `context_tokens_est` là số token ước tính |
 | `context.compact` | `CHAIN` | `compacted`, `tokens_before`, `tokens_after`, `context_tokens_est` là ước tính trước khi nén |
 | `response.check` | `GUARDRAIL` | `warnings` đếm cảnh báo, `warning_types` chứa các mã cố định `UNVERIFIED_CLAIM` và `UNVERIFIED_AMOUNT` |

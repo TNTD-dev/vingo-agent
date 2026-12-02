@@ -31,11 +31,14 @@ ResourceType = Literal[
 class ToolError(Exception):
     """Lỗi trả về cho model dưới dạng envelope `ok=false`, không phải exception lộ ra ngoài."""
 
-    def __init__(self, code: str, retryable: bool = False, *, http_status: int | None = None) -> None:
+    def __init__(
+        self, code: str, retryable: bool = False, *, http_status: int | None = None, message: str | None = None
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.retryable = retryable
         self.http_status = http_status
+        self.message = message
 
 
 @dataclass
@@ -75,9 +78,12 @@ def ok(operation: str, data: dict[str, Any], *, truncated: bool = False, observe
 
 
 def fail(operation: str, error: ToolError) -> dict[str, Any]:
+    details: dict[str, Any] = {"code": error.code, "retryable": error.retryable}
+    if error.message is not None:
+        details["message"] = error.message
     return {
         "ok": False,
-        "error": {"code": error.code, "retryable": error.retryable},
+        "error": details,
         "meta": {"operation": operation},
     }
 

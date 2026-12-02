@@ -362,3 +362,44 @@ def test_actionResult_carriesEventId_onlyWhenSucceeded():
     assert ok_block.model_dump(mode="json")["event_id"] == event_id
     failed = result_blocks(uuid4(), pending.Operation.CREATE_EVENT, ("FAILED", "VALIDATION_ERROR", {}))[0]
     assert "event_id" not in failed.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "tool_name,draft_kind,proposal",
+    [
+        ("start_new_venue", "venue", "propose_seat_layout"),
+        ("start_new_event", "event", "propose_create_event"),
+        ("start_new_showtime", "showtime", "propose_create_showtime"),
+        ("start_event_pricing", "pricing", "propose_event_pricing"),
+    ],
+)
+async def test_startForm_returnsFormSubmitted_whenMatchingDraftPresent(setup_event, tool_name, draft_kind, proposal):
+    e = setup_event
+    request = message(
+        **{
+            f"{draft_kind}_draft": {
+                "venue": {
+                    "name": "Sân mới",
+                    "address": "123 Đường A",
+                    "city": "Pleiku",
+                    "layout_name": "Sơ đồ",
+                    "layout_type": "FOOTBALL",
+                },
+                "event": EVENT,
+                "showtime": {"event_id": e.event_id, **TIMES},
+                "pricing": {"event_id": e.event_id, "tiers": [], "zones": []},
+            }[draft_kind]
+        }
+    )
+    draft_field = f"{draft_kind}_draft"
+    setattr(e.ctx.deps, draft_field, getattr(request, draft_field))
+    args = {"event_id": e.event_id} if draft_kind in {"showtime", "pricing"} else {}
+    result = await guarded_tool(tool_name, e.tools[tool_name]).function(e.ctx, **args)
+    assert result["ok"] is False
+    assert result["error"] == {
+        "code": "FORM_SUBMITTED",
+        "retryable": False,
+        "message": f"Admin đã gửi form, gọi {proposal}",
+    }
+    assert not e.ctx.deps.blocks
+    e.backend.read.assert_not_awaited()

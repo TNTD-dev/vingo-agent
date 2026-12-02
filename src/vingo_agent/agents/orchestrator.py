@@ -172,19 +172,13 @@ async def run_turn(*, conversation_id, request, principal):
         "showtime_draft": request.showtime_draft,
         "pricing_draft": request.pricing_draft,
     }
-    draft_context = next(
-        (
-            label
-            for draft, label in (
-                (request.venue_draft, "tạo sân mới"),
-                (request.event_draft, "tạo sự kiện"),
-                (request.showtime_draft, "tạo suất"),
-                (request.pricing_draft, "cấu hình giá sự kiện"),
-            )
-            if draft is not None
-        ),
-        None,
-    )
+    draft_kind = next((field.removesuffix("_draft") for field, draft in drafts.items() if draft is not None), None)
+    draft_context = {
+        "venue": "Admin đã điền form tạo sân mới.",
+        "event": "Admin đã gửi form tạo sự kiện. Gọi propose_create_event không tham số.",
+        "showtime": "Admin đã gửi form tạo suất. Gọi propose_create_showtime không tham số.",
+        "pricing": "Admin đã gửi form cấu hình giá sự kiện. Gọi propose_event_pricing với event_id.",
+    }.get(draft_kind)
     del request
 
     async def stream():
@@ -192,6 +186,8 @@ async def run_turn(*, conversation_id, request, principal):
         with span(
             "chat.turn", kind="CHAIN", turn_id=str(turn_id), role=principal.role, **{"session.id": str(conversation_id)}
         ) as trace:
+            if draft_kind is not None:
+                trace.set_attribute("chat.form_draft", draft_kind)
             set_content(trace, input=text)
             seq, final_text, state, code = 0, "", "FAILED", "BACKEND_UNAVAILABLE"
             usage = RunUsage()
@@ -280,7 +276,7 @@ async def run_turn(*, conversation_id, request, principal):
                                 if draft_context is not None:
                                     messages = [
                                         *messages,
-                                        ModelRequest(parts=[UserPromptPart(f"Admin đã điền form {draft_context}.")]),
+                                        ModelRequest(parts=[UserPromptPart(draft_context)]),
                                     ]
                                 tokens = estimator.estimate(text_chars(messages) + len(prompt), tool_schema_size)
                                 context_trace.set_attribute("context_tokens_est", tokens)
