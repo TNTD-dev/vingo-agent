@@ -1,10 +1,10 @@
 """Request/response của API nội bộ /internal/v1 (V2.3 mục 7.1). Backend module `chat` proxy 1-1 sang đây."""
 
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 WireUUID = Annotated[UUID, BeforeValidator(lambda value: UUID(value) if isinstance(value, str) else value)]
 
@@ -41,12 +41,30 @@ class VisibleAction(Strict):
     version: int = Field(ge=1)
 
 
+LayoutType = Literal["FOOTBALL", "CONCERT"]
+VenueName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+VenueCity = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class VenueDraft(Strict):
+    name: VenueName
+    address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    city: VenueCity
+    district: str | None = Field(default=None, max_length=100)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    layout_name: VenueName
+    layout_type: LayoutType
+
+
 class SendMessageRequest(Strict):
     command_id: WireUUID
     text: str
     selection: Selection | None = None
     visible_action: VisibleAction | None = None
     upload_ids: list[WireUUID] = Field(default_factory=list, max_length=4, exclude_if=lambda ids: not ids)
+
+    venue_draft: VenueDraft | None = Field(default=None, exclude_if=lambda draft: draft is None)
 
 
 class Buyer(Strict):

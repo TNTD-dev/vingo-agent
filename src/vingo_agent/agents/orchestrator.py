@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     PartStartEvent,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.usage import RunUsage
 
@@ -43,7 +44,7 @@ from vingo_agent.guardrails.output import WARNING_TYPES, Evidence, check_reply, 
 from vingo_agent.observability.logging import denied, log_event
 from vingo_agent.observability.tracing import span
 from vingo_agent.persistence import repositories as repo
-from vingo_agent.schemas.blocks import SeatMap
+from vingo_agent.schemas.blocks import SeatMap, VenueImportPreview
 from vingo_agent.tools.base import ToolError, TurnDeps
 from vingo_agent.tools.blocks import build_block
 
@@ -165,6 +166,7 @@ async def run_turn(*, conversation_id, request, principal):
         raise HTTPException(exc.status_code, exc.code) from exc
     # Xóa tham chiếu tới input thô trước khi tạo iterator sống qua toàn bộ stream.
     selection, visible_action, upload_ids = request.selection, request.visible_action, request.upload_ids
+    venue_draft = request.venue_draft
     del request
 
     async def stream():
@@ -256,6 +258,11 @@ async def run_turn(*, conversation_id, request, principal):
                                     new_message=text,
                                     trace=context_trace,
                                 )
+                                if venue_draft is not None:
+                                    messages = [
+                                        *messages,
+                                        ModelRequest(parts=[UserPromptPart("Admin đã điền form tạo sân mới.")]),
+                                    ]
                                 tokens = estimator.estimate(text_chars(messages) + len(prompt), tool_schema_size)
                                 context_trace.set_attribute("context_tokens_est", tokens)
                                 return messages, tokens
@@ -300,8 +307,6 @@ async def run_turn(*, conversation_id, request, principal):
                             await compact(tokens_before, estimate_after_compact, compact_trace)
                         history, _ = await context()
                         if upload_ids:
-                            from pydantic_ai.messages import UserPromptPart
-
                             history.append(
                                 ModelRequest(
                                     parts=[
@@ -321,13 +326,19 @@ async def run_turn(*, conversation_id, request, principal):
                                     "notice", {"level": "WARN", "text": "Lựa chọn không hợp lệ đã được bỏ qua."}
                                 )
                             if valid:
-                                from pydantic_ai.messages import UserPromptPart
-
                                 history.append(
                                     ModelRequest(parts=[UserPromptPart(json.dumps({"selection": valid, "type": kind}))])
                                 )
                         async with aclosing(BackendClient(settings, principal.agent_token)) as backend:
-                            deps = TurnDeps(principal, conversation_id, turn_id, backend, visible_action=visible_action)
+                            deps = TurnDeps(
+                                principal,
+                                conversation_id,
+                                turn_id,
+                                backend,
+                                visible_action=visible_action,
+                                venue_draft=venue_draft,
+                                message_upload_ids=tuple(upload_ids),
+                            )
                             history_count = len(history)
                             async with agent.iter(
                                 message_history=history,
@@ -454,9 +465,10 @@ async def run_turn(*, conversation_id, request, principal):
                                                     )
                                                     if isinstance(result, dict) and result.get("ok") is True:
                                                         amounts.update(amounts_in(result))
-                                                    # Tool Buyer đã tự thêm block vào deps.blocks.
+                                                    # Tool Buyer và tool đọc Admin tự thêm block; chỉ dựng khi chưa có.
                                                     if (
                                                         principal.role != "BUYER"
+                                                        and not deps.blocks
                                                         and isinstance(result, dict)
                                                         and result.get("ok")
                                                     ):
@@ -468,7 +480,12 @@ async def run_turn(*, conversation_id, request, principal):
                                                         if block:
                                                             deps.blocks.append(block)
                                                     if not isinstance(result, dict) or result.get("ok") is not True:
-                                                        deps.blocks.clear()
+                                                        # Kết quả preview vẫn có ích khi tool không tạo được đề xuất.
+                                                        deps.blocks[:] = [
+                                                            block
+                                                            for block in deps.blocks
+                                                            if isinstance(block, VenueImportPreview)
+                                                        ]
                                                     for block in deps.blocks:
                                                         data = block.model_dump(mode="json")
                                                         if (

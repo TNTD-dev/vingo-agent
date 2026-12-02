@@ -459,6 +459,12 @@ tools:
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
 - role: ADMIN
+  tool: start_new_venue
+  valid:
+  - tests/unit/test_admin_workflows.py::test_startNewVenue_returnsPrefilledForm_withoutBackendCall
+  error:
+  - tests/unit/test_admin_workflows.py::test_startNewVenue_rejectsUnknownUpload
+- role: ADMIN
   tool: propose_seat_layout
   valid:
   - tests/unit/test_admin_workflows.py::test_layoutStagesFilesAndPreviewBeforeConfirm

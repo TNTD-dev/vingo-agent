@@ -83,9 +83,10 @@ async def get_conversation(conversation_id: UUID, principal: CurrentPrincipal) -
 @router.post("/conversations/{conversation_id}/messages")
 async def send_message(conversation_id: UUID, body: SendMessageRequest, principal: CurrentPrincipal):
     """Chạy một turn, trả SSE (text/event-stream). Turn đang chạy → 409 TURN_IN_PROGRESS."""
-    if body.upload_ids:
+    if body.upload_ids or body.venue_draft is not None:
         if principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
             raise HTTPException(403, "FORBIDDEN")
+    if body.upload_ids:
         await authorize(conversation_id, principal)
         upload_ids = set(body.upload_ids)
         if (

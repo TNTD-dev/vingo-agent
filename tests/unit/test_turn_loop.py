@@ -59,6 +59,9 @@ def test_limits_matchDesign():
 def test_T07_output_warnsWithoutEvidence():
     assert len(check_reply("Đã giữ vé 100.000 VND", Evidence(frozenset(), frozenset()))) == 2
     assert check_reply("Đã giữ vé 100.000 VND", Evidence(frozenset({"HOLD_SEATS"}), frozenset({100000}))) == []
+    # Số đếm trạng thái (danh sách sơ đồ) không phải lời khẳng định đã làm.
+    assert check_reply("3 sơ đồ (3 đã công bố, 1 nháp).", Evidence(frozenset(), frozenset())) == []
+    assert check_reply("Đã công bố 3 sơ đồ.", Evidence(frozenset(), frozenset()))
 
 
 @pytest.mark.parametrize(
@@ -803,3 +806,29 @@ async def test_T07_replyNotices_followStreamAndPersist(turn_env, monkeypatch, ca
     assert [f["error_code"] for f in denied] == ["UNVERIFIED_REPLY", "UNVERIFIED_REPLY"]
     assert all(f["outcome"] == "DENIED" for f in denied)
     assert "999.999" not in repr(denied)
+
+
+async def test_adminListTool_streamsOneBlock_whenToolAlreadyAddedIt(turn_env, monkeypatch, respx_mock):
+    from dataclasses import replace
+
+    from pydantic_ai.models.function import DeltaToolCall
+
+    principal, cid, _, mocks = turn_env
+    principal = replace(principal, role=Role.ADMIN)
+    mocks["get_conversation"].return_value["role"] = "ADMIN"
+    monkeypatch.setattr(o.repo, "has_ref", AsyncMock(return_value=True))
+    monkeypatch.setattr(o.repo, "add_refs", AsyncMock())
+    venue = {"id": str(uuid4()), "name": "Sân Trống Đồng", "city": "HN", "address": "Mỹ Đình", "layout_count": 1}
+    respx_mock.get(get_settings().backend_url + "/admin/venues").respond(json={"data": [venue]})
+
+    async def respond_stream(messages, info):
+        if not any(getattr(part, "part_kind", "") == "tool-return" for m in messages for part in m.parts):
+            yield {0: DeltaToolCall(name="list_venues", json_args="{}", tool_call_id="call1")}
+        else:
+            yield "Có 1 sân."
+
+    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond_stream))
+    events = [e async for e in await o.run_turn(conversation_id=cid, request=request(), principal=principal)]
+    blocks = [e.payload for e in events if e.type == "block"]
+    assert [block["type"] for block in blocks] == ["AdminTable"]
+    assert len(blocks[0]["payload"]["rows"]) == 1

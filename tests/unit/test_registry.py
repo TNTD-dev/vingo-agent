@@ -77,3 +77,23 @@ def test_proposeUpdateZoneSales_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
         assert "propose_update_zone_sales" not in tools_for(Role.ADMIN, frozenset({"propose_update_zone_sales"}))
     finally:
         get_settings.cache_clear()
+
+
+def test_startNewVenue_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
+    from vingo_agent.config import get_settings
+
+    monkeypatch.delenv("AGENT_ADMIN_WORKFLOWS_ENABLED", raising=False)
+    get_settings.cache_clear()
+    assert "start_new_venue" not in tools_for(Role.ADMIN)
+    assert "start_new_venue" not in tools_for(Role.BUYER)
+
+    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
+    get_settings.cache_clear()
+    try:
+        admin = tools_for(Role.ADMIN)
+        buyer = tools_for(Role.BUYER)
+        assert "start_new_venue" in admin and "start_new_venue" not in buyer
+        assert len(admin) == 39
+        assert len(admin.keys() | buyer.keys()) == 53
+    finally:
+        get_settings.cache_clear()

@@ -309,6 +309,13 @@ class _AdminVenue(BaseModel):
     address: Text | None = None
 
 
+class _AdminVenueListItem(_AdminVenue):
+    city_name: Text | None = None
+    layout_count: Price | None = None
+    published_layout_count: Price | None = None
+    draft_layout_count: Price | None = None
+
+
 class _AdminLayout(BaseModel):
     layout_id: UUID = Field(validation_alias="id")
     venue_id: UUID
@@ -409,7 +416,7 @@ class _AdminPricePreview(BaseModel):
 
 
 _ADMIN_CATALOG = {
-    "listVenues": _Page[_AdminVenue],
+    "listVenues": _Page[_AdminVenueListItem],
     "getAdminVenue": _AdminVenue,
     "listSeatLayouts": _Page[_AdminLayout],
     "getSeatLayout": _AdminLayoutDetail,

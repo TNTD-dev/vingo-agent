@@ -96,6 +96,7 @@ BLOCK_FOR_OPERATION: dict[str, str] = {
     "getAdminDashboard": "StatCards",
     "queryMetric": "StatCards",
     "listVenues": "AdminTable",
+    "start_new_venue": "VenueForm",
     "listSeatLayouts": "AdminTable",
     "getAdminLayoutTree": "AdminTable",
     "listAdminEvents": "AdminTable",
@@ -160,11 +161,20 @@ def _generic_block(operation: str, kind: str, data: dict[str, Any], role: str) -
         }[operation]
         items = payload.get("items", [])
         columns = {
-            "listVenues": ["venue_id", "name", "city"],
+            "listVenues": [
+                "venue_id",
+                "name",
+                "city_name",
+                "layout_count",
+                "published_layout_count",
+                "draft_layout_count",
+            ],
             "listSeatLayouts": ["layout_id", "name", "layout_type", "version"],
             "getAdminLayoutTree": ["layout_id", "name", "version", "status", "overview_name"],
             "listAdminEvents": ["event_id", "title", "category", "status"],
         }.get(operation, list(items[0]) if items else [])
+        if operation == "listVenues":
+            items = [item | {"city_name": (item.get("city_name") or "").strip() or item["city"]} for item in items]
         payload = {"kind": table_kind, "columns": columns, "rows": [[row.get(key) for key in columns] for row in items]}
     if kind == "StatCards" and "from" in payload:
         payload["from_"] = payload.pop("from")
@@ -186,6 +196,36 @@ def build_block(operation: str, data: dict[str, Any], *, role: str) -> BaseModel
             return _buyer_block(operation, kind, data)
         return _generic_block(operation, kind, data, role)
     except ValidationError:
+        raise ToolError("INVALID_TOOL_RESULT") from None
+
+
+def build_venue_import_preview(
+    preview: dict, files: list[dict], venue: dict, *, layout_name: str, layout_type: schema.LayoutType
+) -> schema.VenueImportPreview:
+    try:
+        zones = [schema.VenueImportZone.model_validate(zone) for zone in preview.get("zones", [])]
+        return schema.VenueImportPreview(
+            session_id=preview["session_id"],
+            revision=preview["revision"],
+            valid=preview["valid"],
+            venue=schema.VenueImportVenue.model_validate(venue),
+            layout_name=layout_name,
+            layout_type=layout_type,
+            files=[
+                schema.VenueImportFile(
+                    role=file.get("role"),
+                    name=file.get("original_filename") or f"layout-{index}.svg",
+                    status=file.get("validation_status"),
+                    issues=file.get("issues") or [],
+                )
+                for index, file in enumerate(files, 1)
+            ],
+            zones=zones,
+            gates_count=len(preview.get("gates", [])),
+            issues=preview.get("issues") or [],
+            summary=schema.VenueImportSummary(zones=len(zones), seats=sum(zone.seat_count for zone in zones)),
+        )
+    except (ValidationError, KeyError, TypeError):
         raise ToolError("INVALID_TOOL_RESULT") from None
 
 

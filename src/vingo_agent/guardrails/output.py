@@ -52,10 +52,16 @@ class Evidence:
     user_text: str = ""
 
 
+def _claims(text: str, claim: str) -> bool:
+    """Có cụm khẳng định thật; bỏ qua cụm đứng ngay sau con số vì đó là số đếm ("3 đã công bố")."""
+    return any(not re.search(r"\d\s*$", text[: match.start()]) for match in re.finditer(re.escape(claim), text))
+
+
 def check_reply(text: str, evidence: Evidence) -> list[str]:
     warnings = []
+    lowered = text.lower()
     if any(
-        claim in text.lower() and not any(op.startswith(operation) for op in evidence.succeeded_operations)
+        _claims(lowered, claim) and not any(op.startswith(operation) for op in evidence.succeeded_operations)
         for claim, operation in WRITE_CLAIMS.items()
     ):
         warnings.append(WARNING_MESSAGES["UNVERIFIED_CLAIM"])
