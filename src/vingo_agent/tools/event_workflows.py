@@ -13,7 +13,6 @@ from pydantic_ai import RunContext
 from vingo_agent.actions.proposals import Operation
 from vingo_agent.actions.specs.admin_workflows import as_record, layout_zone_map, read_event, read_layout
 from vingo_agent.actions.specs.event_pricing import pricing_snapshot
-from vingo_agent.config import get_settings
 from vingo_agent.persistence.repositories import latest_turn_blocks
 from vingo_agent.schemas import blocks
 from vingo_agent.schemas.chat import EventCategory, PricingTier, Role, Strict, VenueName
@@ -30,7 +29,7 @@ def _form_tool(tool):
     @wraps(tool)
     async def show_form(ctx: RunContext[TurnDeps], *args, **kwargs):
         deps = ctx.deps
-        if deps.principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
+        if deps.principal.role != Role.ADMIN:
             raise ToolError("FORBIDDEN")
         try:
             block = await tool(ctx, *args, **kwargs)

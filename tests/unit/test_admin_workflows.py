@@ -29,7 +29,6 @@ pytest_plugins = ["tests.unit.test_turn_loop"]
 
 @pytest.fixture
 def enabled(monkeypatch):
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

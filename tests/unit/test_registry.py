@@ -14,16 +14,16 @@ def test_buyer_has17Tools_withoutAdminTools():
     assert not any(name.startswith(("get_admin", "admin_", "propose_create_event")) for name in tools)
 
 
-def test_admin_has33Tools_withSharedSeatmapName():
+def test_admin_has43Tools_withSharedSeatmapName():
     tools = tools_for(Role.ADMIN)
-    assert len(tools) == 33
+    assert len(tools) == 43
     assert tools["get_seatmap"].__name__ == "get_seatmap_admin"
 
 
-def test_totalDistinctToolNames_is47():
+def test_totalDistinctToolNames_is57():
     buyer, admin = tools_for(Role.BUYER).keys(), tools_for(Role.ADMIN).keys()
     assert buyer & admin == {"get_seatmap", "confirm_pending_action", "reject_pending_action"}
-    assert len(buyer | admin) == 47
+    assert len(buyer | admin) == 57
 
 
 def test_suggestSeats_isEnabledByDefault(monkeypatch):
@@ -61,29 +61,13 @@ def test_proposal_update_venue_isRegistered():
     assert "propose_update_venue" in tools
 
 
-def test_proposeUpdateZoneSales_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
-    from vingo_agent.config import get_settings
-
-    monkeypatch.delenv("AGENT_ADMIN_WORKFLOWS_ENABLED", raising=False)
-    get_settings.cache_clear()
-    assert "propose_update_zone_sales" not in tools_for(Role.ADMIN)
+def test_proposeUpdateZoneSales_alwaysInAdmin_neverInBuyer():
+    assert "propose_update_zone_sales" in tools_for(Role.ADMIN)
     assert "propose_update_zone_sales" not in tools_for(Role.BUYER)
-
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
-    get_settings.cache_clear()
-    try:
-        assert "propose_update_zone_sales" in tools_for(Role.ADMIN)
-        assert "propose_update_zone_sales" not in tools_for(Role.BUYER)
-        assert "propose_update_zone_sales" not in tools_for(Role.ADMIN, frozenset({"propose_update_zone_sales"}))
-    finally:
-        get_settings.cache_clear()
+    assert "propose_update_zone_sales" not in tools_for(Role.ADMIN, frozenset({"propose_update_zone_sales"}))
 
 
-def test_startNewVenue_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
-    from vingo_agent.config import get_settings
-
-    monkeypatch.delenv("AGENT_ADMIN_WORKFLOWS_ENABLED", raising=False)
-    get_settings.cache_clear()
+def test_workflowTools_alwaysInAdmin_neverInBuyer():
     workflow_tools = {
         "start_new_venue",
         "start_new_event",
@@ -91,16 +75,8 @@ def test_startNewVenue_onlyInAdminWhenWorkflowsEnabled(monkeypatch):
         "start_event_pricing",
         "propose_event_pricing",
     }
-    assert workflow_tools.isdisjoint(tools_for(Role.ADMIN))
-    assert workflow_tools.isdisjoint(tools_for(Role.BUYER))
-
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
-    get_settings.cache_clear()
-    try:
-        admin = tools_for(Role.ADMIN)
-        buyer = tools_for(Role.BUYER)
-        assert workflow_tools <= admin.keys() and workflow_tools.isdisjoint(buyer)
-        assert len(admin) == 43
-        assert len(admin.keys() | buyer.keys()) == 57
-    finally:
-        get_settings.cache_clear()
+    admin = tools_for(Role.ADMIN)
+    buyer = tools_for(Role.BUYER)
+    assert workflow_tools <= admin.keys() and workflow_tools.isdisjoint(buyer)
+    assert len(admin) == 43
+    assert len(admin.keys() | buyer.keys()) == 57

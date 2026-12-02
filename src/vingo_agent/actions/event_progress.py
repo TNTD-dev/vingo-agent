@@ -13,7 +13,7 @@ from vingo_agent.tools.proposals import create_admin_card, publish_display
 async def after_create_event(*, backend, result, **kwargs):
     from vingo_agent.tools.event_workflows import build_showtime_form
 
-    if not get_settings().agent_admin_workflows_enabled or "event_id" not in result:
+    if "event_id" not in result:
         return None
     form = await build_showtime_form(backend, UUID(result["event_id"]))
     return [form], [{"level": "INFO", "text": "Bước 2/4: thêm suất diễn"}]
@@ -23,8 +23,6 @@ async def after_showtime_or_pricing(*, backend, conversation_id, context, **kwar
     from vingo_agent.tools.event_workflows import build_pricing_form
 
     settings = get_settings()
-    if not settings.agent_admin_workflows_enabled:
-        return None
     action, _ = context
     path = action["payload"]["path"]
     event_id = path["event_id"]

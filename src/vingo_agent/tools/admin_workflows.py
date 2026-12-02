@@ -17,7 +17,6 @@ from vingo_agent.actions.specs.admin_workflows import (
     snapshot,
     zone_sales_snapshot,
 )
-from vingo_agent.config import get_settings
 from vingo_agent.persistence.uploads import get_uploads
 from vingo_agent.schemas.chat import LayoutType, Role, VenueCity, VenueName
 from vingo_agent.tools.base import ToolError, TurnDeps, ok, require_ref
@@ -127,7 +126,7 @@ async def start_new_venue(
     → start_new_venue (local)
     """
     deps = ctx.deps
-    if deps.principal.role != Role.ADMIN or not get_settings().agent_admin_workflows_enabled:
+    if deps.principal.role != Role.ADMIN:
         raise ToolError("FORBIDDEN")
     for upload_id in upload_ids or []:
         await require_ref(deps, "UPLOAD", upload_id)

@@ -222,7 +222,7 @@ async def run_turn(*, conversation_id, request, principal):
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
                         open_form = None
-                        if principal.role == "ADMIN" and settings.agent_admin_workflows_enabled and draft_kind is None:
+                        if principal.role == "ADMIN" and draft_kind is None:
                             open_form = open_form_context(await repo.latest_turn_blocks(conversation_id))
 
                         tool_schema_size = text_chars(

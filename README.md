@@ -47,7 +47,6 @@ flowchart LR
    | `OPENAI_API_KEY` | Key cho model chính `openai:gpt-6-luna` |
    | `DEEPSEEK_API_KEY` | Key cho model dự phòng `deepseek:deepseek-flash`; để trống thì chỉ dùng model chính |
    | `DATABASE_URL` | Mặc định trỏ Postgres local, role `vingo_agent` |
-   | `AGENT_ADMIN_WORKFLOWS_ENABLED` | Bật KAN-203 khi backend có endpoint visibility và web chạy Copilot V2.3 |
 
    Các biến còn lại (giới hạn turn, kill switch `AGENT_DISABLED_TOOLS`) có giá trị mặc định, xem `.env.example`.
 

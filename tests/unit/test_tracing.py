@@ -513,7 +513,6 @@ async def test_sendMessage_passesDraftToTurn_withContextAndTrace(traces, turn_en
 
     principal, cid, _, mocks = turn_env
     mocks["get_conversation"].return_value["role"] = "ADMIN"
-    monkeypatch.setenv("AGENT_ADMIN_WORKFLOWS_ENABLED", "true")
     route_call = AsyncMock(wraps=o.run_turn)
     monkeypatch.setattr(routes, "run_turn", route_call)
 

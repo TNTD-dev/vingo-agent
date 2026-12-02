@@ -60,16 +60,6 @@ BACKEND_OPERATION: dict[Operation, str] = {
     Operation.UPDATE_ZONE_SALES: "updateZoneSales",
 }
 
-ADMIN_WORKFLOWS = frozenset(
-    {
-        Operation.CANCEL_EVENT,
-        Operation.CANCEL_SHOWTIME,
-        Operation.SEAT_LAYOUT,
-        Operation.UPDATE_EVENT_VISIBILITY,
-        Operation.UPDATE_ZONE_SALES,
-        Operation.UPDATE_EVENT_PRICING,
-    }
-)
 NEEDS_BUYER_FORM = frozenset({Operation.CREATE_PAYMENT})
 
 
