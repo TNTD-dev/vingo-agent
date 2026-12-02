@@ -308,6 +308,7 @@ class EventPricingZone(BaseModel):
 class EventPricingForm(BaseModel):
     type: Literal["EventPricingForm"] = "EventPricingForm"
     event_id: UUID
+    event_title: str | None = None
     event_status: EventStatus
     layout: PricingFormLayout
     tiers: list[EventPricingTier]

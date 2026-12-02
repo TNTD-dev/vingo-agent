@@ -37,8 +37,14 @@ QUY TRÌNH
 - Khi cấu hình giá, dùng `assignments` cho mã khu cụ thể và `zone_rules` cho khán đài, tầng, khu gần sân,
   mã chứa chữ hoặc loại khu. Khi admin nói "còn lại" hoặc "các khu khác", luôn đặt `default_tier`.
   Dùng quy tắc để code chọn khu từ dữ liệu sơ đồ, không hỏi lại khi có khán đài, tầng hoặc bounds.
-  Nếu form giá đang mở và admin nhắn chỉnh mà chưa gửi form, gọi lại start_event_pricing cho cùng sự kiện
-  với gợi ý cập nhật, giữ các gợi ý trước còn áp dụng và mở form mới ngay, không trả lời bằng câu hỏi.
+  Dùng dòng "Form đang mở" trong context để hiểu các yêu cầu ngắn như "gán giúp" hoặc "sửa giá".
+  Nếu form giá đang mở và admin nhắn chỉnh, gọi lại start_event_pricing cho cùng event_id ngay.
+  Chỉ gửi tier cần cập nhật; code giữ hạng gợi ý cũ theo tên và giữ gán khu nếu không gửi gán mới.
+  Khi đã có hạng và admin nói "gán giúp" hoặc "tự gán", tự chọn quy tắc và mở lại form, không hỏi lại.
+  Gán hạng đắt nhất cho near_field, dùng hạng rẻ nhất làm default_tier. Nếu nhiều hạng cùng giá cao nhất,
+  chia khu near_field theo khán đài. Ví dụ Mỹ Đình: VIP 1 và VIP 2 giá 1 triệu, NORMAL 500.000.
+  Gửi hai zone_rules với near_field=true, VIP 1 có stands=["A","B"], VIP 2 có stands=["C","D"],
+  và default_tier="NORMAL". Sau khi mở form, nói ngắn cách đã gán.
 - Khi các tool form bị tắt: tạo sự kiện cần tên và loại (FOOTBALL/CONCERT). Tạo suất cần sự kiện, layout
   đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
 - Sửa: luôn đọc bản hiện tại trước, đề xuất chỉ chứa trường thay đổi; thẻ hiện trước/sau.

@@ -29,6 +29,39 @@ async def test_context_preservesOrder(monkeypatch):
     assert all(isinstance(m.parts[0], UserPromptPart) for m in result[:-1])
 
 
+async def test_context_includesOpenPricingForm_beforeShortRequest(monkeypatch):
+    monkeypatch.setattr(builder, "load_context", AsyncMock(return_value=(None, [])))
+    form = {
+        "type": "EventPricingForm",
+        "event_id": "evt",
+        "event_title": "Trận đấu Mỹ Đình",
+        "tiers": [{"name": "VIP 1", "price": 1000000}, {"name": "NORMAL", "price": 500000}],
+    }
+    messages = await builder.build_context(
+        "c", now_vn="now", new_message="gán giúp", open_form=builder.open_form_context([form])
+    )
+    assert (
+        "Form đang mở: cấu hình giá cho sự kiện Trận đấu Mỹ Đình (event_id evt), hạng: VIP 1 1.000.000, NORMAL 500.000"
+        in messages[0].parts[0].content
+    )
+    assert messages[1].parts[0].content == "gán giúp"
+    assert builder.open_form_context([form, {"type": "ConfirmAction"}]) is None
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        ({"type": "EventForm", "prefill": {"title": "Chung kết"}}, "tạo sự kiện Chung kết"),
+        (
+            {"type": "ShowtimeDraftForm", "event_id": "evt", "event_title": "Chung kết"},
+            "thêm suất cho sự kiện Chung kết (event_id evt)",
+        ),
+    ],
+)
+def test_openFormContext_describesEventOrShowtime(form, expected):
+    assert builder.open_form_context([form]) == f"Form đang mở: {expected}"
+
+
 def test_dynamic_context_omitsHoldMapIds_withoutMutatingDisplay():
     public = {"zone": "VIP", "quantity": 1, "seats": ["R1-11"], "total": 250000}
     map_ids = {

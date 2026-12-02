@@ -204,8 +204,14 @@ QUY TRÌNH
 - Khi cấu hình giá, dùng `assignments` cho mã khu cụ thể và `zone_rules` cho khán đài, tầng, khu gần sân,
   mã chứa chữ hoặc loại khu. Khi admin nói "còn lại" hoặc "các khu khác", luôn đặt `default_tier`.
   Dùng quy tắc để code chọn khu từ dữ liệu sơ đồ, không hỏi lại khi có khán đài, tầng hoặc bounds.
-  Nếu form giá đang mở và admin nhắn chỉnh mà chưa gửi form, gọi lại start_event_pricing cho cùng sự kiện
-  với gợi ý cập nhật, giữ các gợi ý trước còn áp dụng và mở form mới ngay, không trả lời bằng câu hỏi.
+  Dùng dòng "Form đang mở" trong context để hiểu các yêu cầu ngắn như "gán giúp" hoặc "sửa giá".
+  Nếu form giá đang mở và admin nhắn chỉnh, gọi lại start_event_pricing cho cùng event_id ngay.
+  Chỉ gửi tier cần cập nhật; code giữ hạng gợi ý cũ theo tên và giữ gán khu nếu không gửi gán mới.
+  Khi đã có hạng và admin nói "gán giúp" hoặc "tự gán", tự chọn quy tắc và mở lại form, không hỏi lại.
+  Gán hạng đắt nhất cho near_field, dùng hạng rẻ nhất làm default_tier. Nếu nhiều hạng cùng giá cao nhất,
+  chia khu near_field theo khán đài. Ví dụ Mỹ Đình: VIP 1 và VIP 2 giá 1 triệu, NORMAL 500.000.
+  Gửi hai zone_rules với near_field=true, VIP 1 có stands=["A","B"], VIP 2 có stands=["C","D"],
+  và default_tier="NORMAL". Sau khi mở form, nói ngắn cách đã gán.
 - Khi các tool form bị tắt: tạo sự kiện cần tên và loại (FOOTBALL/CONCERT). Tạo suất cần sự kiện, layout
   đã công bố, giờ bắt đầu/kết thúc, giờ mở/đóng bán.
 - Sửa: luôn đọc bản hiện tại trước, đề xuất chỉ chứa trường thay đổi; thẻ hiện trước/sau.
@@ -393,6 +399,10 @@ QR: model không bao giờ thấy `qr_token`. Block TicketList có nút "Xem QR"
 
 Form sự kiện chỉ điền thông tin đã biết. Với `starts_at`, form suất gợi ý đóng bán trước 2 giờ và kết thúc sau 2 giờ (FOOTBALL) hoặc 3 giờ (CONCERT) nếu chưa có các mốc đó. Form giá gộp hạng và gán khu đã lưu với gợi ý của admin, đánh dấu `suggested` cho giá trị gợi ý. Event CANCELLED bị khoá khi mở form suất hoặc giá.
 
+Khi mở lại form giá, dùng các gợi ý từ form gần nhất trong cùng hội thoại và cùng sự kiện.
+Hạng mới ghi đè theo tên. Nếu không gửi cách gán mới, giữ gán gợi ý cho các khu còn thuộc sơ đồ.
+Form giá có `event_title` để dựng context cho model.
+
 Form giá áp dụng mã khu cụ thể trước, rồi đến quy tắc đầu tiên khớp tất cả điều kiện.
 Hạng mặc định điền các khu bật bán chưa có hạng sau khi tính cả cấu hình đã lưu và gợi ý.
 Khu gần sân thuộc tầng thấp nhất theo khán đài. Khi cả sơ đồ thiếu tầng, code lấy một phần ba khu có bounds
@@ -571,6 +581,8 @@ Thứ tự context (phần đầu ổn định để dùng prompt cache):
 1. System prompt + schema tool của role
 2. Summary + lịch sử gần (giữ trọn cặp tool call/result)
 3. Context động: giờ hiện tại VN, đề xuất PENDING (nếu có), kết quả thực thi chưa được model thấy
+   Với Admin, nếu block mới nhất là form sự kiện, suất hoặc giá chưa gửi, thêm dòng mô tả form đang mở
+   từ block đã lưu. Form giá có tên sự kiện, event_id và danh sách hạng kèm giá.
 4. Tin nhắn mới
 5. Kết quả tool của turn hiện tại
 

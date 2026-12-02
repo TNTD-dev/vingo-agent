@@ -87,6 +87,7 @@ def setup_event(monkeypatch):
     monkeypatch.setattr(pending, "create", create)
     known = AsyncMock(return_value=True)
     monkeypatch.setattr(base.repositories, "has_ref", known)
+    monkeypatch.setattr(event_workflows, "latest_turn_blocks", AsyncMock(return_value=[]))
     zones = [
         {"id": str(uuid4()), "code": code, "label": f"Khu {code}", "kind": "SEATED", "capacity": 10} for code in "ABC"
     ]
@@ -211,6 +212,9 @@ async def test_startEventPricing_mergesSuggestions_andValidatesZones(setup_event
         (None, True, False),
         (None, False, True),
     ]
+    event_workflows.latest_turn_blocks.return_value = [block]
+    assert (await tool.function(e.ctx, event_id=e.event_id))["ok"]
+    assert e.ctx.deps.blocks[-1].model_dump(mode="json") == block
     assert (await tool.function(e.ctx, event_id=e.event_id, disabled_zone_codes=["D"]))["error"][
         "code"
     ] == "INVALID_ARGUMENT"
@@ -226,6 +230,65 @@ def test_nearField_usesLowestLevelPerStand():
         "C": {"stand_code": "C"},
     }
     assert classify_near_field(zones) == {"A2": True, "A5": False, "B5": True, "B6": False}
+
+
+async def test_startEventPricing_assignsSuggestedTiers_atMyDinh(setup_event):
+    e = setup_event
+    e.event["price_tiers"] = []
+    e.zones[:] = [
+        {"id": str(uuid4()), "code": code, "kind": "SEATED"}
+        for code in ("A-T2-Z01", "B-T2-Z01", "C-T2-Z01", "D-T2-Z01", "A-T5-Z01", "B-T5-Z01")
+    ]
+    tool = guarded_tool("start_event_pricing", e.tools["start_event_pricing"])
+    assert (
+        await tool.function(
+            e.ctx,
+            event_id=e.event_id,
+            tiers=[
+                {"name": "VIP 1", "price": 1000000},
+                {"name": "VIP 2", "price": 1000000},
+                {"name": "NORMAL", "price": 500000},
+            ],
+        )
+    )["ok"]
+    original = e.ctx.deps.blocks.pop()
+    saved = event_workflows.latest_turn_blocks
+    saved.return_value = [original.model_dump(mode="json")]
+
+    assert (
+        await tool.function(
+            e.ctx,
+            event_id=e.event_id,
+            zone_rules=[
+                {"tier_name": "VIP 1", "near_field": True, "stands": ["A", "B"]},
+                {"tier_name": "VIP 2", "near_field": True, "stands": ["C", "D"]},
+            ],
+            default_tier="NORMAL",
+        )
+    )["ok"]
+    updated = e.ctx.deps.blocks.pop()
+    saved.assert_awaited_with(
+        e.ctx.deps.conversation_id, matching_block={"type": "EventPricingForm", "event_id": e.event_id}
+    )
+    assert [z.tier_name for z in original.zones] == [None] * 6
+    assert [z.tier_name for z in updated.zones] == ["VIP 1", "VIP 1", "VIP 2", "VIP 2", "NORMAL", "NORMAL"]
+    assert all(tier.suggested for tier in updated.tiers)
+    assert updated.event_title == e.event["title"]
+
+    saved.return_value = [updated.model_dump(mode="json")]
+    assert (await tool.function(e.ctx, event_id=e.event_id, tiers=[{"name": "VIP 1", "price": 1200000}]))["ok"]
+    edited = e.ctx.deps.blocks.pop()
+    assert edited.zones == updated.zones
+    assert edited.tiers == [updated.tiers[0].model_copy(update={"price": 1200000}), *updated.tiers[1:]]
+
+    other_event = updated.model_copy(update={"event_id": uuid4()})
+    saved.return_value = [other_event.model_dump(mode="json")]
+    form = await event_workflows.build_pricing_form(
+        e.backend, UUID(e.event_id), conversation_id=e.ctx.deps.conversation_id
+    )
+    assert not form.tiers
+    assert all(z.tier_name is None for z in form.zones)
+    e.backend.write.assert_not_called()
 
 
 def test_nearField_usesClosestThirdToBoundsCenter_whenNoLevels():

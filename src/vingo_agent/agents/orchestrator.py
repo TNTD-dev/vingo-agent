@@ -35,7 +35,7 @@ from vingo_agent.agents.factory import (
 from vingo_agent.api.sse import EventType, StreamEvent
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import get_settings
-from vingo_agent.context.builder import build_context
+from vingo_agent.context.builder import build_context, open_form_context
 from vingo_agent.context.compaction import compact_if_needed
 from vingo_agent.context.tokens import TokenEstimator, text_chars
 from vingo_agent.guardrails.input import InputRejected, check_input, redact
@@ -223,6 +223,7 @@ async def run_turn(*, conversation_id, request, principal):
                             "text": final_text,
                             "blocks": list(blocks.values()),
                             "notices": notices,
+                            **({"submitted_form": draft_kind} if draft_kind else {}),
                             **({"code": code} if state == "FAILED" else {}),
                         },
                     )
@@ -239,6 +240,9 @@ async def run_turn(*, conversation_id, request, principal):
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
                         now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
+                        open_form = None
+                        if principal.role == "ADMIN" and settings.agent_admin_workflows_enabled and draft_kind is None:
+                            open_form = open_form_context(await repo.latest_turn_blocks(conversation_id))
 
                         tool_schema_size = text_chars(
                             json.dumps(
@@ -270,6 +274,7 @@ async def run_turn(*, conversation_id, request, principal):
                                     conversation_id,
                                     now_vn=now,
                                     pending_action=pending,
+                                    open_form=open_form,
                                     new_message=text,
                                     trace=context_trace,
                                 )

@@ -13,6 +13,7 @@ from vingo_agent.actions.proposals import Operation
 from vingo_agent.actions.specs.admin_workflows import as_record, layout_zone_map, read_event, read_layout
 from vingo_agent.actions.specs.event_pricing import pricing_snapshot
 from vingo_agent.config import get_settings
+from vingo_agent.persistence.repositories import latest_turn_blocks
 from vingo_agent.schemas import blocks
 from vingo_agent.schemas.chat import EventCategory, PricingTier, Role, Strict, VenueName
 from vingo_agent.tools.base import ToolError, TurnDeps, ok, require_ref
@@ -177,12 +178,19 @@ async def start_event_pricing(
     trong tiers, gán VIP01 và VIP02 vào VIP qua assignments, đặt default_tier="NORMAL".
     Ví dụ "gần sân VIP, còn lại NORMAL": zone_rules=[{"tier_name":"VIP","near_field":true}],
     default_tier="NORMAL". Code dùng tầng hoặc bounds để chọn khu; không hỏi lại khi sơ đồ có dữ liệu.
+    Khi admin nói "gán giúp" hoặc "tự gán" và đã có hạng, tự gán ngay, không hỏi lại.
+    Bỏ tiers nếu giữ tên và giá cũ. Gán hạng đắt nhất cho near_field, hạng rẻ nhất làm default_tier.
+    Nếu nhiều hạng cùng giá cao nhất, chia các khu near_field theo khán đài.
+    Ví dụ Mỹ Đình: VIP 1 và VIP 2 cùng 1 triệu, NORMAL 500.000. Gửi hai rule near_field=true,
+    VIP 1 với stands=["A","B"], VIP 2 với stands=["C","D"], và default_tier="NORMAL".
+    Nói ngắn cách gán đã điền trong form sau khi tool thành công.
     → getAdminEvent"""
     deps = ctx.deps
     await require_ref(deps, "EVENT", event_id)
     return await build_pricing_form(
         deps.backend,
         event_id,
+        conversation_id=deps.conversation_id,
         tiers=tiers,
         assignments=assignments,
         disabled_zone_codes=disabled_zone_codes,
@@ -215,6 +223,7 @@ async def build_pricing_form(
     backend,
     event_id: UUID,
     *,
+    conversation_id: UUID,
     tiers: list[PricingTier] | None = None,
     assignments: list[ZoneTierSuggestion] | None = None,
     disabled_zone_codes: list[str] | None = None,
@@ -227,14 +236,26 @@ async def build_pricing_form(
     current = price_tiers(event)
     by_id = {tier["id"]: tier["name"] for tier in current}
     by_name = {tier["name"]: tier for tier in current}
-    suggestions = {tier.name: tier for tier in tiers or []}
+    target = {"type": "EventPricingForm", "event_id": str(event_id)}
+    previous_blocks = await latest_turn_blocks(conversation_id, matching_block=target)
+    previous = next(
+        (
+            blocks.EventPricingForm.model_validate(block)
+            for block in reversed(previous_blocks)
+            if block.get("type") == target["type"] and block.get("event_id") == target["event_id"]
+        ),
+        None,
+    )
+    previous_tiers = {tier.name: tier for tier in previous.tiers if tier.suggested} if previous else {}
+    new_tiers = {tier.name: tier for tier in tiers or []}
+    suggestions = previous_tiers | new_tiers
     zone_hints = {item.zone_code: item.tier_name for item in assignments or []}
     disabled_hints = set(disabled_zone_codes or []) if detail.status == "DRAFT" else set()
     zones = layout_zone_map(layout)
     codes = {zone["code"] for zone in zones.values()}
     tier_names = by_name.keys() | suggestions.keys()
     if (
-        len(suggestions) != len(tiers or [])
+        len(new_tiers) != len(tiers or [])
         or len(zone_hints) != len(assignments or [])
         or (zone_hints.keys() | disabled_hints) - codes
         or set(zone_hints.values()) - tier_names
@@ -242,6 +263,19 @@ async def build_pricing_form(
         raise ToolError("INVALID_ARGUMENT")
     assigned = {row["zone_id"]: by_id.get(row["price_tier_id"]) for row in zone_prices(event)}
     disabled = {str(zone_id) for zone_id in detail.disabled_zone_ids}
+    summaries_by_tier = {}
+    if previous is not None and previous.layout.layout_id == UUID(str(layout["id"])):
+        preserve_assignments = assignments is None and zone_rules is None and default_tier is None
+        for zone in previous.zones:
+            zone_id = str(zone.zone_id)
+            if not zone.suggested or zone_id not in zones or zones[zone_id]["code"] != zone.code:
+                continue
+            if disabled_zone_codes is None and detail.status == "DRAFT" and not zone.sales_enabled:
+                disabled_hints.add(zone.code)
+            if preserve_assignments and zone.tier_name in tier_names:
+                zone_hints[zone.code] = zone.tier_name
+        if preserve_assignments:
+            summaries_by_tier = {tier.name: tier.rule_summary for tier in previous.tiers}
     zones_by_code = {
         code: item | {"code": code} for item in layout["zones"] for code in [zones[uuid_text(item["id"])]["code"]]
     }
@@ -260,9 +294,10 @@ async def build_pricing_form(
         zone_hints.update(dict.fromkeys(remaining, default_tier))
         if remaining:
             rule_summaries[default_tier].append(f"các khu còn lại · {len(remaining)} khu")
-    summaries_by_tier = {name: f"{name} · " + " / ".join(parts) for name, parts in rule_summaries.items()}
+    summaries_by_tier.update({name: f"{name} · " + " / ".join(parts) for name, parts in rule_summaries.items()})
     return blocks.EventPricingForm(
         event_id=event_id,
+        event_title=detail.title,
         event_status=detail.status,
         layout=blocks.PricingFormLayout(**labels),
         tiers=[
@@ -271,6 +306,7 @@ async def build_pricing_form(
                 name=name,
                 price=suggestions[name].price if name in suggestions else by_name[name]["price"],
                 color=(suggestions[name].color if name in suggestions else None)
+                or (previous_tiers[name].color if name in previous_tiers else None)
                 or by_name.get(name, {}).get("color")
                 or PALETTE[index % len(PALETTE)],
                 suggested=name in suggestions,

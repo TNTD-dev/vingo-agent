@@ -37,7 +37,7 @@ async def after_showtime_or_pricing(*, backend, conversation_id, context, **kwar
 
     failed = {item.key for item in check.checks if item.state == "FAIL"}
     if action["operation"] == Operation.CREATE_SHOWTIME and "PRICES" in failed:
-        return [await build_pricing_form(backend, UUID(event_id))], []
+        return [await build_pricing_form(backend, UUID(event_id), conversation_id=conversation_id)], []
     if failed:
         return [check], []
     if "propose_publish_event" in settings.agent_disabled_tools:
