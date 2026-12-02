@@ -14,12 +14,10 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolRetu
 from pydantic_ai.models.function import FunctionModel
 
 from vingo_agent.agents import orchestrator as o
-from vingo_agent.agents.orchestrator import amounts_in
 from vingo_agent.agents.registry import tools_for
 from vingo_agent.api.auth import Principal
 from vingo_agent.clients.backend import BackendClient
 from vingo_agent.config import Settings
-from vingo_agent.guardrails.output import Evidence, check_reply
 from vingo_agent.guardrails.tool import guarded_tool
 from vingo_agent.schemas.blocks import StatCards
 from vingo_agent.schemas.chat import Role
@@ -191,7 +189,7 @@ async def test_metric_invalidRevenue_isRejectedWithoutBlock(ctx, value):
     ctx.deps.backend.read.return_value = metric_result(value=value)
     result = await query_metric(ctx, "revenue", START, END)
     assert result["error"]["code"] == "INVALID_TOOL_RESULT"
-    assert ctx.deps.blocks == [] and amounts_in(result) == set()
+    assert ctx.deps.blocks == []
 
 
 @pytest.mark.parametrize(
@@ -286,21 +284,6 @@ async def test_reporting_preservesBackendErrorCode_withoutRawMessage(ctx):
     ctx.deps.backend.read.side_effect = ToolError("BACKEND_UNAVAILABLE", retryable=True)
     result = await query_metric(ctx, "revenue", START, END)
     assert result["error"] == {"code": "BACKEND_UNAVAILABLE", "retryable": True}
-
-
-async def test_evidence_acceptsOnlyReportingRevenue_andPreservesExistingBuyerAmounts(ctx):
-    ctx.deps.backend.read.return_value = dashboard_result()
-    result = await get_admin_dashboard(ctx, START, END)
-    amounts = amounts_in(result)
-    assert amounts == {5_000_000, 4_000_000, 300_000}
-    assert check_reply("Doanh thu 5.000.000 VND", Evidence(frozenset(), frozenset(amounts))) == []
-    assert check_reply("Doanh thu 20 VND", Evidence(frozenset(), frozenset(amounts)))
-    assert amounts_in({"display": {"lines": [{"subtotal": 750_000}, {"subtotal": 500_000}]}}) == {750_000, 500_000}
-    assert amounts_in({"total_amount": 50_000, "items": [{"price": 25_000}]}) == {50_000, 25_000}
-    for metric, value in (("tickets_sold", 20), ("checkins", 8), ("fill_rate", 40)):
-        ctx.deps.backend.read.return_value = metric_result(metric, value)
-        assert amounts_in(await query_metric(ctx, metric, START, END)) == set()
-    assert amounts_in({"meta": None, "amount": 123}) == {123}
 
 
 async def test_metric_card_preservesIntegerVndAndWireFieldNames(ctx):

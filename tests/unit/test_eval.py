@@ -256,10 +256,10 @@ def test_judge_inputExcludesVerdictFormTraceAndPII():
     assert all(s not in text for s in ("123456", "buyer@example.com", "84912345678", "SECRET", "FAIL"))
 
 
-def test_coverage_mapsEveryRegisteredTool_andG1ThroughG11():
+def test_coverage_mapsEveryRegisteredTool_andGuardrailsExceptRemovedG9():
     result = check_coverage()
     assert result["complete"], result
-    assert len(result["guardrails"]) == 11
+    assert len(result["guardrails"]) == 10
     assert len({r["tool"] for r in result["tools"]}) == 53
     assert result["blocked"] > 0
 
