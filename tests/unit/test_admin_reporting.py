@@ -295,6 +295,7 @@ async def test_evidence_acceptsOnlyReportingRevenue_andPreservesExistingBuyerAmo
     assert amounts == {5_000_000, 4_000_000, 300_000}
     assert check_reply("Doanh thu 5.000.000 VND", Evidence(frozenset(), frozenset(amounts))) == []
     assert check_reply("Doanh thu 20 VND", Evidence(frozenset(), frozenset(amounts)))
+    assert amounts_in({"display": {"lines": [{"subtotal": 750_000}, {"subtotal": 500_000}]}}) == {750_000, 500_000}
     assert amounts_in({"total_amount": 50_000, "items": [{"price": 25_000}]}) == {50_000, 25_000}
     for metric, value in (("tickets_sold", 20), ("checkins", 8), ("fill_rate", 40)):
         ctx.deps.backend.read.return_value = metric_result(metric, value)

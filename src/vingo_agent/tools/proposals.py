@@ -9,7 +9,7 @@ from functools import wraps
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, AwareDatetime, Field
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
@@ -143,24 +143,21 @@ def _buyer_proposal(operation):
     return decorate
 
 
-@_buyer_proposal(Operation.HOLD_SEATS)
-async def propose_hold_seats(
-    ctx: RunContext[TurnDeps],
-    showtime_id: UUID,
-    zone_id: UUID,
-    quantity: Annotated[int, Field(strict=True, ge=1)],
-    seat_ids: list[UUID] | None = None,
-) -> dict:
-    """Đề xuất giữ vé theo suất, khu và số lượng. Khu ngồi cần đủ ID ghế đã chọn, khu đứng bỏ seat_ids. → holdSeats"""
-    deps = ctx.deps
-    if type(quantity) is not int or quantity < 1 or (seat_ids and len(set(seat_ids)) != len(seat_ids)):
-        raise ToolError("INVALID_ARGUMENT")
-    await require_ref(deps, "SHOWTIME", showtime_id)
-    await require_ref(deps, "ZONE", zone_id)
-    for seat_id in seat_ids or ():
-        await require_ref(deps, "SEAT", seat_id)
-    path = {"showtime_id": str(showtime_id)}
-    scope = {"showtime_id": showtime_id, "zone_id": zone_id}
+class ZoneLine(BaseModel):
+    """Một khu trong đơn nhiều khu: khu ngồi gửi đủ seat_ids (số ghế = quantity), khu đứng bỏ seat_ids."""
+
+    model_config = ConfigDict(extra="forbid")
+    zone_id: UUID
+    quantity: Annotated[int, Field(strict=True, ge=1)]
+    seat_ids: list[UUID] | None = None
+
+
+MAX_HOLD_ZONES = 10
+
+
+async def _hold_line(deps, path, line):
+    """Kiểm một khu của đơn giữ chỗ và trả (dòng hiển thị, giá một vé). Lỗi thì ném ToolError như đơn một khu."""
+    scope = {"showtime_id": UUID(path["showtime_id"]), "zone_id": line.zone_id}
     available = await _buyer_read(deps.backend, "getAvailability", path=path, requested=scope)
     if available["status"] != "ON_SALE":
         raise ToolError("SHOWTIME_NOT_ON_SALE")
@@ -168,40 +165,94 @@ async def propose_hold_seats(
         raise ToolError("INVALID_REFERENCE")
     zone = available["zones"][0]
     display = {
-        "showtime_id": path["showtime_id"],
-        "zone_id": str(zone_id),
+        "zone_id": str(line.zone_id),
         "zone": zone["name"],
-        "quantity": quantity,
+        "quantity": line.quantity,
         "unit_price": zone["price"],
-        "total": zone["price"] * quantity,
-        "currency": "VND",
+        "subtotal": zone["price"] * line.quantity,
     }
     if zone["seating"] == "SEATED":
-        if not seat_ids or len(seat_ids) != quantity:
+        if not line.seat_ids or len(line.seat_ids) != line.quantity:
             raise ToolError("INVALID_ARGUMENT")
         seatmap = await _buyer_read(
             deps.backend,
             "getSeatmap",
             path=path,
-            query={"zone_id": str(zone_id)},
-            requested=scope | {"seat_ids": set(seat_ids)},
+            query={"zone_id": str(line.zone_id)},
+            requested=scope | {"seat_ids": set(line.seat_ids)},
         )
         labels = {s["seat_id"]: f"{s['row']}-{s['number']}" for s in seatmap["seats"]}
-        ids = [str(s) for s in seat_ids]
+        ids = [str(s) for s in line.seat_ids]
         if not all(s in labels for s in ids):
             raise ToolError("INVALID_REFERENCE")
-        body = {"seat_ids": ids}
-        display.update(seat_ids=ids, seats=[labels[s] for s in ids])
+        display.update(seating="SEATED", seat_ids=ids, seats=[labels[s] for s in ids])
     else:
-        if seat_ids is not None:
+        if line.seat_ids is not None:
             raise ToolError("INVALID_ARGUMENT")
-        if quantity > zone["seats_left"]:
+        if line.quantity > zone["seats_left"]:
             raise ToolError("NOT_ENOUGH_STOCK")
-        body = {"zone_id": str(zone_id), "quantity": quantity}
+        display.update(seating="STANDING")
+    return display
+
+
+@_buyer_proposal(Operation.HOLD_SEATS)
+async def propose_hold_seats(
+    ctx: RunContext[TurnDeps],
+    showtime_id: UUID,
+    zone_id: UUID,
+    quantity: Annotated[int, Field(strict=True, ge=1)],
+    seat_ids: list[UUID] | None = None,
+    more_zones: list[ZoneLine] | None = None,
+) -> dict:
+    """Đề xuất giữ vé theo suất, khu và số lượng. Khu ngồi cần đủ ID ghế đã chọn, khu đứng bỏ seat_ids.
+    Muốn mua nhiều khu trong một đơn (ví dụ ghế VIP và khu đứng GA): khu thứ nhất qua zone_id, quantity, seat_ids,
+    các khu còn lại trong more_zones (mỗi khu zone_id, quantity, và seat_ids nếu là khu ngồi). → holdSeats"""
+    deps = ctx.deps
+    if type(quantity) is not int or quantity < 1 or (seat_ids and len(set(seat_ids)) != len(seat_ids)):
+        raise ToolError("INVALID_ARGUMENT")
+    lines = [ZoneLine(zone_id=zone_id, quantity=quantity, seat_ids=seat_ids), *(more_zones or [])]
+    every_seat = [seat for line in lines for seat in line.seat_ids or ()]
+    if (
+        len(lines) > MAX_HOLD_ZONES
+        or len({line.zone_id for line in lines}) != len(lines)
+        or len(set(every_seat)) != len(every_seat)
+    ):
+        raise ToolError("INVALID_ARGUMENT")
+    await require_ref(deps, "SHOWTIME", showtime_id)
+    for line in lines:
+        await require_ref(deps, "ZONE", line.zone_id)
+        for seat_id in line.seat_ids or ():
+            await require_ref(deps, "SEAT", seat_id)
+    path = {"showtime_id": str(showtime_id)}
+    shown = [await _hold_line(deps, path, line) for line in lines]
     async for order in _items(deps.backend, "listMyOrders", requested={"showtime_id": showtime_id}, status="PENDING"):
         expires_at = order.get("expires_at")
         if order["status"] == "PENDING" and expires_at and datetime.fromisoformat(expires_at) > datetime.now(UTC):
             raise ToolError("ORDER_STATE_INVALID")
+    total = sum(item["subtotal"] for item in shown)
+    count = sum(item["quantity"] for item in shown)
+    if len(shown) == 1:
+        # Một khu: giữ nguyên dạng cũ (web đồng bộ sơ đồ bằng zone_id và seat_ids ở mức đầu).
+        (only,) = shown
+        seated = only.pop("seating") == "SEATED"
+        only.pop("subtotal")
+        display = {"showtime_id": path["showtime_id"], **only, "total": total, "currency": "VND"}
+        body = {"seat_ids": only["seat_ids"]} if seated else {"zone_id": str(zone_id), "quantity": quantity}
+    else:
+        seat_ids_all = [seat for item in shown for seat in item.get("seat_ids", ())]
+        standing = [
+            {"zone_id": item["zone_id"], "quantity": item["quantity"]}
+            for item in shown
+            if item["seating"] == "STANDING"
+        ]
+        body = ({"seat_ids": seat_ids_all} if seat_ids_all else {}) | ({"standing": standing} if standing else {})
+        display = {
+            "showtime_id": path["showtime_id"],
+            "lines": shown,
+            "quantity": count,
+            "total": total,
+            "currency": "VND",
+        }
     display.update(await _showtime_labels(ctx, showtime_id))
     return {"path": path, "body": body}, display, datetime.now(UTC) + pending.HOLD_TTL
 

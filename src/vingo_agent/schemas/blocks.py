@@ -178,7 +178,8 @@ class ConfirmAction(BaseModel):
     version: int
     operation: str
     expires_at: datetime
-    # HOLD_SEATS có showtime_id, zone_id và seat_ids (chỉ khu ngồi) để web đồng bộ sơ đồ.
+    # HOLD_SEATS có showtime_id để web đồng bộ sơ đồ. zone_id và seat_ids (chỉ khu ngồi)
+    # nằm ở mức đầu khi giữ một khu, hoặc trong từng dòng của lines khi giữ nhiều khu.
     display: dict[str, object]
     form: ConfirmForm | None = None
     confirm_phrase: str | None = None

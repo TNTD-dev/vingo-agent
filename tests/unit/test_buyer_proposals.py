@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, Tool
 from tests.unit.test_buyer_read import (
     EVENT,
     ORDER,
+    PRIVATE,
     SEAT,
     SHOW,
     START,
@@ -36,6 +37,7 @@ from vingo_agent.tools import proposals as p
 from vingo_agent.tools.base import TurnDeps
 
 S2 = UUID(int=8)
+ZONE2, S3 = UUID(int=21), UUID(int=22)
 PAY_URL = "https://gateway.test/pay?signed=mock"
 
 
@@ -496,3 +498,147 @@ async def test_F03_resendNeverRetries(timeout):
     assert ("có thể đã gửi" if timeout else "xếp hàng") in message
     backend.write.assert_awaited_once()
     backend.read.assert_not_awaited()
+
+
+# ---- Đơn nhiều khu (một lần giữ gồm nhiều khu ngồi và/hoặc khu đứng)
+def two_zone_availability(*, second_kind="STANDING", second_price=250000, second_left=5):
+    raw = availability()
+    first = raw["zones"][0] | {"kind": "SEATED", "name": "VIP", "tier": {"name": "VIP", "price": 500000, **PRIVATE}}
+    second = first | {
+        "zone_id": str(ZONE2),
+        "name": "GA" if second_kind == "STANDING" else "B",
+        "kind": second_kind,
+        "tier": {"name": "T2", "price": second_price, **PRIVATE} if second_price is not None else None,
+        "seats_left": second_left,
+    }
+    return raw | {"zones": [first, second]}
+
+
+def zone_seatmap(zone_id, seats):
+    return {
+        "showtime_id": str(SHOW),
+        "status": "ON_SALE",
+        "zones": [
+            {"zone_id": str(zone_id), "kind": "SEATED", "tier": {"name": "VIP", "price": 1, **PRIVATE}, "seats": seats}
+        ],
+    }
+
+
+def multi_zone_mocks(respx_mock, availability_raw, *, seated=((ZONE, [11, 12]),)):
+    respx_mock.get(f"{URL}/showtimes/{SHOW}/availability").respond(json=availability_raw)
+    ids = {11: SEAT, 12: S2, 21: S3}
+    for zone, numbers in seated:
+        seats = [seat(n, seat_id=ids[n]) for n in numbers]
+        respx_mock.get(f"{URL}/showtimes/{SHOW}/seatmap", params={"zone_id": str(zone)}).respond(
+            json=zone_seatmap(zone, seats)
+        )
+    ctx_history = showtime_history([{"showtime_id": str(SHOW), "starts_at": START}])
+    respx_mock.get(f"{URL}/events/{EVENT}").respond(json=event_detail())
+    respx_mock.get(URL + "/orders", params={"status": "PENDING"}).respond(json={"data": []})
+    return ctx_history
+
+
+async def test_hold_multiZone_seatedAndStanding_createsOneProposalWithEveryLine(ctx, respx_mock):
+    ctx.refs |= {("ZONE", ZONE2)}
+    ctx.messages = multi_zone_mocks(respx_mock, two_zone_availability())
+
+    result = await p.propose_hold_seats(ctx, SHOW, ZONE, 2, [SEAT, S2], [p.ZoneLine(zone_id=ZONE2, quantity=3)])
+
+    body = {"seat_ids": [str(SEAT), str(S2)], "standing": [{"zone_id": str(ZONE2), "quantity": 3}]}
+    display = {
+        "event": "Demo",
+        "showtime": START,
+        "showtime_id": str(SHOW),
+        "lines": [
+            {
+                "zone_id": str(ZONE),
+                "zone": "VIP",
+                "seating": "SEATED",
+                "quantity": 2,
+                "unit_price": 500000,
+                "subtotal": 1000000,
+                "seat_ids": [str(SEAT), str(S2)],
+                "seats": ["R1-11", "R1-12"],
+            },
+            {
+                "zone_id": str(ZONE2),
+                "zone": "GA",
+                "seating": "STANDING",
+                "quantity": 3,
+                "unit_price": 250000,
+                "subtotal": 750000,
+            },
+        ],
+        "quantity": 5,
+        "total": 1750000,
+        "currency": "VND",
+    }
+    stored(ctx, result, "HOLD_SEATS", {"path": {"showtime_id": str(SHOW)}, "body": body}, display)
+
+
+async def test_hold_multiZone_twoStandingZones_sendsStandingListOnly(ctx, respx_mock):
+    ctx.refs |= {("ZONE", ZONE2)}
+    raw = two_zone_availability()
+    raw["zones"][0] |= {"kind": "STANDING", "name": "GA1", "seats_left": 9}
+    ctx.messages = multi_zone_mocks(respx_mock, raw, seated=())
+
+    result = await p.propose_hold_seats(ctx, SHOW, ZONE, 2, None, [p.ZoneLine(zone_id=ZONE2, quantity=1)])
+
+    assert ctx.create.await_args.kwargs["payload"]["body"] == {
+        "standing": [{"zone_id": str(ZONE), "quantity": 2}, {"zone_id": str(ZONE2), "quantity": 1}]
+    }
+    assert result["ok"] and ctx.deps.blocks[0].display["total"] == 2 * 500000 + 250000
+
+
+async def test_hold_multiZone_twoSeatedZones_mergesSeatIds(ctx, respx_mock):
+    ctx.refs |= {("ZONE", ZONE2), ("SEAT", S3)}
+    ctx.messages = multi_zone_mocks(
+        respx_mock, two_zone_availability(second_kind="SEATED"), seated=((ZONE, [11]), (ZONE2, [21]))
+    )
+
+    result = await p.propose_hold_seats(
+        ctx, SHOW, ZONE, 1, [SEAT], [p.ZoneLine(zone_id=ZONE2, quantity=1, seat_ids=[S3])]
+    )
+
+    assert ctx.create.await_args.kwargs["payload"]["body"] == {"seat_ids": [str(SEAT), str(S3)]}
+    assert result["ok"] and ctx.deps.blocks[0].display["total"] == 500000 + 250000
+
+
+@pytest.mark.parametrize(
+    "case,code",
+    [
+        ("duplicate_zone", "INVALID_ARGUMENT"),
+        ("same_seat_in_two_lines", "INVALID_ARGUMENT"),
+        ("too_many_zones", "INVALID_ARGUMENT"),
+        ("seats_count_mismatch", "INVALID_ARGUMENT"),
+        ("standing_with_seats", "INVALID_ARGUMENT"),
+        ("second_zone_no_ref", "INVALID_REFERENCE"),
+        ("second_zone_no_price", "INVALID_REFERENCE"),
+        ("second_zone_stock", "NOT_ENOUGH_STOCK"),
+    ],
+)
+async def test_hold_multiZone_rejectsInvalidSelection(ctx, respx_mock, case, code):
+    ctx.refs |= {("ZONE", ZONE2), ("SEAT", S3)}
+    raw = two_zone_availability(
+        second_price=None if case == "second_zone_no_price" else 250000,
+        second_left=1 if case == "second_zone_stock" else 5,
+    )
+    ctx.messages = multi_zone_mocks(respx_mock, raw)
+    first_seats = [SEAT, S2]
+    more = [p.ZoneLine(zone_id=ZONE2, quantity=2)]
+    if case == "duplicate_zone":
+        more = [p.ZoneLine(zone_id=ZONE, quantity=1, seat_ids=[S3])]
+    elif case == "same_seat_in_two_lines":
+        more = [p.ZoneLine(zone_id=ZONE2, quantity=1, seat_ids=[SEAT])]
+    elif case == "too_many_zones":
+        more = [p.ZoneLine(zone_id=uuid4(), quantity=1) for _ in range(10)]
+    elif case == "seats_count_mismatch":
+        first_seats = [SEAT]
+    elif case == "standing_with_seats":
+        more = [p.ZoneLine(zone_id=ZONE2, quantity=1, seat_ids=[S3])]
+    elif case == "second_zone_no_ref":
+        ctx.refs.discard(("ZONE", ZONE2))
+
+    result = await p.propose_hold_seats(ctx, SHOW, ZONE, 2, first_seats, more)
+
+    rejected(ctx, result, code)

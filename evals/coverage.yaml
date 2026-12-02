@@ -183,6 +183,8 @@ tools:
 - role: BUYER
   tool: propose_hold_seats
   valid:
+  - B27
+  - B28
   - B04
   - B05
   - B06
