@@ -1,5 +1,6 @@
 """Form và đề xuất cấu hình sự kiện cho Admin Copilot."""
 
+from asyncio import Semaphore, TaskGroup
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from functools import wraps
@@ -332,6 +333,57 @@ async def build_pricing_form(
     )
 
 
+async def _pricing_display(backend, path, layout, zones, tiers, assignments, disabled):
+    layout_id = uuid_text(layout["id"])
+    pricing_tiers = [{key: tier[key] for key in ("name", "price", "color")} for tier in tiers]
+    names_by_id = {tier["id"]: tier["name"] for tier in tiers if tier["id"] is not None}
+    names_by_zone = {
+        row["zone_id"]: row.get("tier_name") or names_by_id.get(row.get("price_tier_id")) for row in assignments
+    }
+    capacities = {uuid_text(zone["id"]): zone for zone in layout["zones"]}
+    pricing_zones = [
+        {
+            "zone_id": zone_id,
+            "code": zone["code"],
+            "tier_name": names_by_zone.get(zone_id),
+            "sales_enabled": zone_id not in disabled,
+        }
+        for zone_id, zone in zones.items()
+    ]
+    summary = {tier["name"]: {**tier, "zone_count": 0, "seat_count": 0} for tier in pricing_tiers}
+    # Layout không chứa số ghế từng khu ngồi. Giới hạn số lượt đọc chạy cùng lúc.
+    slots = Semaphore(8)
+
+    async def zone_count(zone_id):
+        zone = capacities[zone_id]
+        if zone["kind"] == "STANDING":
+            return zone["capacity"]
+        async with slots:
+            detail = as_record(
+                await backend.read("getSeatLayoutZone", path={"layout_id": layout_id, "zone_id": zone_id}), zone_id
+            )
+        rows = detail.get("rows")
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("seats"), list) for row in rows
+        ):
+            raise ToolError("INVALID_TOOL_RESULT")
+        return sum(len(row["seats"]) for row in rows)
+
+    counts = []
+    try:
+        async with TaskGroup() as group:
+            for zone in pricing_zones:
+                if zone["sales_enabled"]:
+                    counts.append((summary[zone["tier_name"]], group.create_task(zone_count(zone["zone_id"]))))
+    except* ToolError as errors:
+        raise errors.exceptions[0] from None
+
+    for tier, count in counts:
+        tier["zone_count"] += 1
+        tier["seat_count"] += count.result()
+    return {**path, "layout_id": layout_id, "tiers": pricing_tiers, "zones": pricing_zones}, list(summary.values())
+
+
 @_admin_proposal(Operation.UPDATE_EVENT_PRICING)
 async def propose_event_pricing(ctx: RunContext[TurnDeps], event_id: UUID) -> dict:
     """Đề xuất cấu hình giá gộp sau khi admin gửi form của đúng sự kiện.
@@ -378,6 +430,7 @@ async def propose_event_pricing(ctx: RunContext[TurnDeps], event_id: UUID) -> di
                 "color": tier.color if tier.color is not None else current.get("color"),
             }
         )
+    display_tiers = new_tiers.copy()
     new_tiers.sort(key=lambda tier: tier["id"] or tier["name"])
     tier_ids = {tier["name"]: tier["id"] for tier in new_tiers}
     names_by_id = {tier_id: name for name, tier_id in tier_ids.items() if tier_id is not None}
@@ -421,12 +474,16 @@ async def propose_event_pricing(ctx: RunContext[TurnDeps], event_id: UUID) -> di
             if ids
         ],
     }
+    pricing, tier_summary = await _pricing_display(
+        deps.backend, path, layout, zones, display_tiers, comparable, disabled
+    )
     display = {
         **path,
         "title": admin_event_detail(event).title,
         "steps": steps,
         "changes": changes,
-        "summary": {"enabled_zones": len(zones) - len(disabled), "total_zones": len(zones), "tiers": len(new_tiers)},
+        "pricing": pricing,
+        "summary": {"enabled_zones": len(zones) - len(disabled), "total_zones": len(zones), "tiers": tier_summary},
         "tier_names": {
             **{tier["id"]: tier["name"] for tier in current_tiers},
             **{tier["id"]: tier["name"] for tier in new_tiers if tier["id"]},

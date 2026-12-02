@@ -67,6 +67,37 @@ async def setup_action(store):
     return principal, conv["id"], create
 
 
+async def test_pricingProposal_supersedesPreviousForSameEvent(setup_action, store):
+    principal, conversation_id, _ = setup_action
+    event_id = str(uuid4())
+    actions = []
+    for price in (100000, 200000):
+        actions.append(
+            await proposals.create(
+                conversation_id=conversation_id,
+                actor_id=principal.user_id,
+                role=principal.role,
+                operation=proposals.Operation.UPDATE_EVENT_PRICING,
+                payload={"path": {"event_id": event_id}, "body": {"price_tiers": [{"name": "VIP", "price": price}]}},
+                display={"event_id": event_id},
+            )
+        )
+
+    old, new = actions
+    async with store.connect() as conn:
+        states = dict(
+            (
+                await conn.execute(
+                    select(pending_action.c.id, pending_action.c.state).where(
+                        pending_action.c.conversation_id == conversation_id
+                    )
+                )
+            ).all()
+        )
+    assert states == {old[0]: "SUPERSEDED", new[0]: "PENDING"}
+    assert (await repo.get_pending_action(conversation_id))["action_id"] == new[0]
+
+
 def backend(response=None):
     return SimpleNamespace(
         write=AsyncMock(return_value=response or httpx.Response(200, json={"id": str(uuid4()), "email": "private"}))

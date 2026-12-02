@@ -108,6 +108,9 @@ def setup_event(monkeypatch):
     backend = AsyncMock()
 
     async def read(operation, **kwargs):
+        if operation == "getSeatLayoutZone":
+            zone_id = kwargs["path"]["zone_id"]
+            return {"id": zone_id, "rows": [{"seats": [{}] * 6}, {"seats": [{}] * 4}]}
         return {
             "getAdminEvent": event,
             "getSeatLayout": layout,
@@ -413,6 +416,60 @@ async def test_proposeEventPricing_requiresMatchingDraft_andLocksPublishedSales(
     e.backend.write.assert_not_called()
 
 
+async def test_proposeEventPricing_displaysFullPricing_andCompactsZoneRows(setup_event):
+    e = setup_event
+    original, disabled = e.zones[0], e.zones[2]
+    tier = e.event["price_tiers"][0]
+    tier["color"] = "#E4572E"
+    e.event["zone_prices"] = [{"zone_id": zone["id"], "price_tier_id": tier["id"]} for zone in (original, disabled)]
+    e.event["disabled_zone_ids"] = [disabled["id"]]
+    e.zones.extend({"id": str(uuid4()), "code": f"S{i}", "kind": "STANDING", "capacity": i + 1} for i in range(67))
+    e.ctx.deps.pricing_draft = message(
+        pricing_draft={
+            "event_id": e.event_id,
+            "tiers": [
+                {"name": "Vip", "price": 100},
+                {"name": "Regular", "price": 200, "color": "#4EA8DE"},
+                {"name": "Unused", "price": 300},
+            ],
+            "zones": [
+                {
+                    "zone_id": zone["id"],
+                    "tier_name": {original["id"]: "Vip", disabled["id"]: None}.get(zone["id"], "Regular"),
+                }
+                for zone in e.zones
+            ],
+        }
+    ).pricing_draft
+    tool = guarded_tool("propose_event_pricing", e.tools["propose_event_pricing"])
+    assert (await tool.function(e.ctx, event_id=e.event_id))["ok"]
+    card = e.ctx.deps.blocks[-1]
+    pricing = card.display["pricing"]
+    assert (pricing["event_id"], pricing["layout_id"]) == (e.event_id, e.layout["id"])
+    assert pricing["zones"] == [
+        {
+            "zone_id": zone["id"],
+            "code": zone["code"],
+            "tier_name": "Vip" if zone in (original, disabled) else "Regular",
+            "sales_enabled": zone != disabled,
+        }
+        for zone in e.zones
+    ]
+    tiers = [
+        {"name": "Vip", "price": 100, "color": "#E4572E"},
+        {"name": "Regular", "price": 200, "color": "#4EA8DE"},
+        {"name": "Unused", "price": 300, "color": None},
+    ]
+    assert pricing["tiers"] == tiers
+    assert card.display["summary"]["tiers"] == [
+        {**tiers[0], "zone_count": 1, "seat_count": 10},
+        {**tiers[1], "zone_count": 68, "seat_count": 2288},
+        {**tiers[2], "zone_count": 0, "seat_count": 0},
+    ]
+    assert [row.label for row in card.rows] == ["Hạng vé 1", "Hạng vé 2", "Gán giá 68 khu"]
+    assert {change["field"] for change in card.display["changes"]} == {"price_tiers", "zone_prices"}
+
+
 @pytest.mark.parametrize("mode", ["success", "step_two_error", "stale"])
 async def test_eventPricing_execution_ordersWrites_mapsNewTier_andReportsPartialResult(setup_event, mode):
     e = setup_event
@@ -424,7 +481,10 @@ async def test_eventPricing_execution_ordersWrites_mapsNewTier_andReportsPartial
     assert e.ctx.deps.blocks[0].display["summary"] == {
         "enabled_zones": 2,
         "total_zones": 3,
-        "tiers": 2,
+        "tiers": [
+            {"name": "Vip", "price": 100, "color": None, "zone_count": 1, "seat_count": 10},
+            {"name": "Regular", "price": 200, "color": None, "zone_count": 1, "seat_count": 10},
+        ],
         "estimated_skus": 2,
     }
     e.backend.write.assert_not_called()
