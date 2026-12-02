@@ -1,5 +1,6 @@
 """Trace theo mục 9; nội dung và lỗi thô không được xuất ra ngoài."""
 
+import json
 import logging
 from contextlib import contextmanager
 from urllib.parse import urlsplit
@@ -44,7 +45,9 @@ ALLOWED_ATTRIBUTES = frozenset(
     }
 )
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+MAX_CONTENT_CHARS = 20_000
 _provider = TracerProvider()
+_content_enabled = False
 
 
 def include_content(settings) -> bool:
@@ -90,9 +93,34 @@ class FilteringExporter(SpanExporter):
         return self.exporter.force_flush(timeout_millis)
 
 
+def _content_value(value):
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        text, mime = value, "text/plain"
+    else:
+        text, mime = json.dumps(value, ensure_ascii=False, default=str), "application/json"
+    if len(text) > MAX_CONTENT_CHARS:
+        text, mime = text[:MAX_CONTENT_CHARS] + "…[cắt bớt]", "text/plain"
+    return text, mime
+
+
+def set_content(current, *, input=None, output=None):
+    """Ghi input/output lên span tự tạo; chỉ chạy khi cờ dev OTEL_INCLUDE_CONTENT có hiệu lực."""
+    if not _content_enabled:
+        return
+    for key, value in (("input", input), ("output", output)):
+        if value is None or value == "":
+            continue
+        text, mime = _content_value(value)
+        current.set_attribute(f"{key}.value", text)
+        current.set_attribute(f"{key}.mime_type", mime)
+
+
 def configure_tracing():
-    global _provider
+    global _provider, _content_enabled
     settings = get_settings()
+    _content_enabled = include_content(settings)
     _provider = TracerProvider(
         resource=Resource.create(
             {
@@ -109,7 +137,7 @@ def configure_tracing():
     Agent.instrument_all(
         InstrumentationSettings(
             tracer_provider=_provider,
-            include_content=include_content(settings),
+            include_content=_content_enabled,
             include_binary_content=False,
         )
     )

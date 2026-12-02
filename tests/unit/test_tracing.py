@@ -130,13 +130,46 @@ async def test_turn_trace_hasSpanTree(traces, turn_env, monkeypatch, respx_mock)
 async def test_trace_excludesSensitiveContent(traces, turn_env, monkeypatch, respx_mock):
     _, token = await traced_turn(turn_env, monkeypatch, respx_mock)
     for s in traces.get_finished_spans():
-        if Agent._instrument_default.include_content and s.name not in CUSTOM_KINDS:
-            continue
         serialized = repr(
             (s.name, dict(s.attributes), [(e.name, dict(e.attributes)) for e in s.events], s.status.description)
         )
-        assert SECRET not in serialized
+        # Agent token không bao giờ vào trace, kể cả khi bật cờ dev.
         assert token not in serialized
+        if not Agent._instrument_default.include_content:
+            assert SECRET not in serialized
+
+
+@pytest.mark.parametrize("traces", [True], indirect=True)
+async def test_trace_recordsTurnAndBackendContent_whenDevFlagOnLocal(traces, turn_env, monkeypatch, respx_mock):
+    await traced_turn(turn_env, monkeypatch, respx_mock)
+    spans = traces.get_finished_spans()
+    root = next(s for s in spans if s.name == "chat.turn")
+    # Tin nhắn user vào trace sau khi đã che SĐT.
+    assert root.attributes["input.value"] == o.redact(SECRET)
+    assert root.attributes["output.value"] == "Đã giữ vé 100.000 VND"
+    backend = next(s for s in spans if s.name == "backend.http")
+    assert SECRET in backend.attributes["input.value"]
+    assert backend.attributes["input.mime_type"] == "application/json"
+    assert SECRET in backend.attributes["output.value"]
+
+
+@pytest.mark.parametrize("traces", [True], indirect=True)
+async def test_confirm_trace_recordsOutcome_whenDevFlagOnLocal(traces, monkeypatch, respx_mock, turn_env):
+    await traced_confirmation(monkeypatch, respx_mock, turn_env, 200)
+    root = next(s for s in traces.get_finished_spans() if s.name == "action.confirm")
+    assert "SUCCEEDED" in root.attributes["output.value"]
+    assert "BUTTON" in root.attributes["input.value"]
+    for s in traces.get_finished_spans():
+        assert TOKEN not in repr(dict(s.attributes))
+
+
+def test_setContent_truncatesLongValue(monkeypatch):
+    monkeypatch.setattr(tracing, "_content_enabled", True)
+    current = Mock()
+    tracing.set_content(current, output="x" * (tracing.MAX_CONTENT_CHARS + 10))
+    value = current.set_attribute.call_args_list[0].args[1]
+    assert len(value) < tracing.MAX_CONTENT_CHARS + 20
+    assert value.endswith("[cắt bớt]")
 
 
 async def test_trace_stripsExceptionMessage_whenBackendFails(traces, respx_mock):
