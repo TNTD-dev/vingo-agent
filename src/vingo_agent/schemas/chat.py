@@ -44,6 +44,20 @@ class Selection(Strict):
     ids: list[WireUUID] = Field(min_length=1, max_length=200)
 
 
+class SelectionLine(Strict):
+    zone_id: WireUUID
+    seat_ids: list[WireUUID] | None = Field(default=None, min_length=1, max_length=20)
+    quantity: int | None = Field(default=None, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def validate_choice(self):
+        if (self.seat_ids is None) == (self.quantity is None) or {"seat_ids", "quantity"} <= self.model_fields_set:
+            raise ValueError("Mỗi khu cần đúng một danh sách ghế hoặc số vé đứng")
+        if self.seat_ids and len(set(self.seat_ids)) != len(self.seat_ids):
+            raise ValueError("Ghế trong khu bị trùng")
+        return self
+
+
 class VisibleAction(Strict):
     """Thẻ ConfirmAction đang hiện trên web; điều kiện để confirm/reject bằng tin nhắn (V2.3 mục 4.5)."""
 
@@ -148,6 +162,7 @@ class SendMessageRequest(Strict):
     command_id: WireUUID
     text: str
     selection: Selection | None = None
+    selection_lines: list[SelectionLine] | None = Field(default=None, min_length=1, max_length=10)
     visible_action: VisibleAction | None = None
     upload_ids: list[WireUUID] = Field(default_factory=list, max_length=4, exclude_if=lambda ids: not ids)
 
@@ -156,6 +171,15 @@ class SendMessageRequest(Strict):
     event_draft: EventDraft | None = Field(default=None, exclude_if=lambda draft: draft is None)
     showtime_draft: ShowtimeDraft | None = Field(default=None, exclude_if=lambda draft: draft is None)
     pricing_draft: PricingDraft | None = Field(default=None, exclude_if=lambda draft: draft is None)
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if self.selection_lines:
+            if self.selection is not None:
+                raise ValueError("Chỉ được gửi selection hoặc selection_lines")
+            if len({line.zone_id for line in self.selection_lines}) != len(self.selection_lines):
+                raise ValueError("Khu được chọn bị trùng")
+        return self
 
     @model_validator(mode="after")
     def allow_one_draft(self):
