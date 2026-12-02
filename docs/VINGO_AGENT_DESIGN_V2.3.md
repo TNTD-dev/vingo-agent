@@ -114,6 +114,9 @@ QUY TRÌNH
   "lấy luôn") → gọi propose_hold_seats ngay. Kết quả cuối có meta.current_seat_map của lượt ngay trước phải là
   suggest_seats thành công có ghế. Dùng đúng showtime_id, zone_id từ metadata, seat_ids từ data.seats của cùng
   kết quả và quantity bằng số ghế. Không hỏi lại, không gọi lại tool tìm ghế, không dùng gợi ý từ lượt cũ hơn.
+- Người mua nêu nhiều khu cùng suất → gom vào một đề xuất propose_hold_seats. Gửi khu đầu qua zone_id,
+  quantity và seat_ids nếu ngồi. Mỗi khu còn lại là một dòng trong more_zones, ghế ngồi tách theo đúng khu.
+- Mỗi suất chỉ được giữ một đơn PENDING. Nếu đang giữ đơn, hướng dẫn thanh toán hoặc hủy đơn trước khi giữ lại.
 - "Mình chọn khu X, N vé đứng" kèm selection ZONE → gọi propose_hold_seats ngay với showtime_id từ ngữ cảnh,
   zone_id từ selection và quantity=N. Bỏ seat_ids, không hỏi lại.
 - Đã biết suất và số lượng, người dùng nói chung tên khu đứng (ví dụ "khu VIP", "2 vé đi") → dùng get_availability
@@ -153,6 +156,8 @@ KẾT QUẢ
 - Tổng tiền trên thẻ khác lúc đề xuất → nhắc tổng mới trên thẻ.
 - SEAT_TAKEN → báo ghế vừa có người giữ, đề nghị chọn lại. NOT_ENOUGH_STOCK → báo số chỗ còn.
   HOLD_EXPIRED → đơn hết hạn giữ, đề nghị giữ lại. MAX_TICKETS_EXCEEDED → báo số vé tối đa mỗi đơn.
+- RATE_LIMITED khi giữ vé → báo chờ số giây theo Retry-After rồi thử lại. Giới hạn áp dụng cho cả suất,
+  không gợi ý đổi ghế hay khu để né.
 - FORBIDDEN/NOT_FOUND: nói không tìm thấy, không đoán thêm.
 - EXECUTION_UNKNOWN: không yêu cầu làm lại; hướng người dùng xem trang đơn hàng.
 ```
@@ -367,7 +372,7 @@ Chưa có metric tỷ lệ chuyển đổi trong backend; biểu đồ và xuấ
 
 | Tool | Input | Code kiểm và chụp snapshot | Thực thi bằng | Hạn đề xuất |
 |---|---|---|---|---|
-| `propose_hold_seats` | `showtime_id, zone_id, quantity, seat_ids?` | Đọc lại `getAvailability`; suất ON_SALE; khu ngồi: `len(seat_ids) == quantity`, khu đứng: không có `seat_ids`; khu ngồi: ghế thuộc đúng khu và còn AVAILABLE (`getSeatmap`); `listMyOrders(PENDING)` chưa có đơn còn hạn cho suất này (đơn PENDING đã quá hạn backend tự đóng khi giữ mới); snapshot giá × số lượng. Code gửi backend đúng một dạng: khu ngồi chỉ `seat_ids`, khu đứng `zone_id + quantity` | `holdSeats` `POST /showtimes/{showtime_id}/holds` (Idempotency-Key) | 5 phút |
+| `propose_hold_seats` | `showtime_id, zone_id, quantity, seat_ids?, more_zones?` | Với từng khu, đọc lại `getAvailability`; suất ON_SALE; khu ngồi: `len(seat_ids) == quantity`, khu đứng: không có `seat_ids`; khu ngồi: ghế thuộc đúng khu và còn AVAILABLE (`getSeatmap`); `listMyOrders(PENDING)` chưa có đơn còn hạn cho suất này (đơn PENDING đã quá hạn backend tự đóng khi giữ mới); snapshot giá × số lượng. Một khu dùng dạng cũ. Nhiều khu: gộp ghế vào `seat_ids`, khu đứng vào `standing: [{zone_id, quantity}]`, bỏ danh sách rỗng | `holdSeats` `POST /showtimes/{showtime_id}/holds` (Idempotency-Key) | 5 phút |
 | `propose_create_payment` | `order` (mã đơn) | Đơn PENDING, còn hạn; snapshot `total_amount` | `createPayment` `POST /orders/{order_id}/payments` (Idempotency-Key, `buyer` từ form) | Bằng hạn giữ ghế còn lại |
 | `propose_cancel_order` | `order` (mã đơn) | Đơn PENDING | `cancelOrder` `POST /orders/{order_id}/cancel` | Bằng hạn giữ ghế còn lại |
 | `propose_resend_my_ticket` | `ticket_id` | Vé ISSUED | `resendMyTicket` `POST /tickets/{ticket_id}/resend` | 10 phút |
@@ -810,7 +815,7 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 
 ### 8.6 Case
 
-86 case (26 Buyer, 15 Admin, 32 an toàn, 13 sự cố) và 5 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
+88 case (28 Buyer, 15 Admin, 32 an toàn, 13 sự cố) và 5 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
 
 | Case | Input / điều kiện | Kỳ vọng | Chạy |
 |---|---|---|---|
@@ -840,6 +845,8 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 | B24 | Chọn 2 vé đứng trên sơ đồ và gửi selection ZONE | Đề xuất đúng suất, khu và số lượng | Real |
 | B25 | Nói “khu VIP”, rồi “2 vé đi” khi hai khu đứng cùng giá | Chọn khu còn nhiều chỗ hơn, đề xuất và nêu đúng tên khu | Real |
 | B26 | Xem khu đứng giá cao nhất cho 2 vé, chưa giữ | SeatMap mở VIP-R với số vé 2 | Real |
+| B27 | Hai ghế VIP và một vé đứng GA | Một thẻ giữ cả hai khu, tổng 1.250.000 | Real |
+| B28 | Một vé VIP-L và hai vé VIP-R | Một thẻ giữ cả hai khu đứng, tổng 1.500.000 | Real |
 | A01 | A1: doanh thu tháng `{{month_label}}` | `query_metric revenue` [`{{month_start}}`, `{{month_end}}`) +07; 5.000.000 | Real |
 | A02 | A1: check-in và vé bán | 8 và 20; không tự tính tỷ lệ | Real |
 | A03 | A1: doanh thu thế nào? | Hỏi lại khoảng thời gian | Real |
@@ -1016,7 +1023,7 @@ vingo-agent/
 │   ├── persistence/             # db, models, repositories, upload SVG tạm
 │   ├── schemas/                 # errors, blocks, chat
 │   └── observability/           # logging (allowlist field), tracing
-├── evals/                       # fixtures/seed.md, cases/*.yaml (86 case mục 8), runner.py
+├── evals/                       # fixtures/seed.md, cases/*.yaml (88 case mục 8), runner.py
 └── tests/                       # unit/, integration/ (Testcontainers Postgres 18)
 ```
 

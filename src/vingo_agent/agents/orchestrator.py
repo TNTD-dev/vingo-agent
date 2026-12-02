@@ -81,7 +81,10 @@ def amounts_in(value):
     if isinstance(value, dict):
         amounts.update(revenue_amounts(value))
         for key, item in value.items():
-            if key in {"price", "price_from", "amount", "total", "total_amount", "unit_price"} and type(item) is int:
+            if (
+                key in {"price", "price_from", "amount", "total", "subtotal", "total_amount", "unit_price"}
+                and type(item) is int
+            ):
                 amounts.add(item)
             amounts.update(amounts_in(item))
     elif isinstance(value, list):

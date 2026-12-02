@@ -42,6 +42,25 @@ def test_dynamic_context_omitsHoldMapIds_withoutMutatingDisplay():
     assert pending["display"] == public | map_ids
 
 
+def test_dynamic_context_omitsMapIdsFromEveryHoldLine():
+    vip = {
+        "zone": "VIP",
+        "seating": "SEATED",
+        "seats": ["A-1"],
+        "quantity": 1,
+        "unit_price": 500000,
+        "subtotal": 500000,
+    }
+    ga = {"zone": "GA", "seating": "STANDING", "quantity": 2, "unit_price": 250000, "subtotal": 500000}
+    lines = [vip | {"zone_id": "vip", "seat_ids": ["s1"]}, ga | {"zone_id": "ga"}]
+    totals = {"quantity": 3, "total": 1000000, "currency": "VND"}
+    pending = {"operation": "HOLD_SEATS", "display": totals | {"lines": lines, "showtime_id": "st"}}
+    original = json.dumps(pending)
+    context = json.loads(builder.dynamic_context("now", pending, []))
+    assert context["pending_action"]["display"] == totals | {"lines": [vip, ga]}
+    assert json.dumps(pending) == original
+
+
 async def test_T12_compact_keepsThreeRecentTurns_andReestimates(monkeypatch):
     rows = [{"turn_id": i, "seq": i} for i in range(1, 6)]
     monkeypatch.setattr(compaction, "load_context", AsyncMock(return_value=(None, rows)))
