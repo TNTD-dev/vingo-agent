@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 272" width="1200" height="272" role="img" aria-labelledby="title description">
+  <title id="title">Vingo Agent</title>
+  <desc id="description">Conversation, tools and execution</desc>
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#fff" stroke-opacity=".06"/>
+    </pattern>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+      <path d="M1 1l4 2.5L1 6" fill="none" stroke="#959891" stroke-width="1.2" stroke-linecap="round"/>
+    </marker>
+    <clipPath id="banner">
+      <rect x="1" y="1" width="1198" height="270" rx="24"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#banner)">
+    <rect width="1200" height="272" fill="#1a1a1a"/>
+    <path d="M630 0H1200V272H544z" fill="#20221e"/>
+    <rect x="544" width="656" height="272" fill="url(#grid)"/>
+    <path d="M630 0 544 272" stroke="#e6c6f0" stroke-opacity=".25"/>
+    <path d="M1 264H1200V272H1Z" fill="#e6c6f0"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="270" rx="24" fill="none" stroke="#6f7268" stroke-opacity=".55"/>
+  <g transform="translate(47 35) scale(1.45)" fill="none">
+    <path d="M11.5385 5.6044C11.3187 4.28572 11.5934 3.18681 12.3626 2.30769" stroke="#C6F24E" stroke-width="0.824176" stroke-linecap="round"/>
+<path d="M12.3778 -0.307015C12.7677 0.777944 13.6914 1.37784 14.8411 1.29271C13.7562 1.68257 13.1563 2.60633 13.2414 3.75606C12.8516 2.6711 11.9278 2.07121 10.7781 2.15634C11.863 1.76647 12.4629 0.842717 12.3778 -0.307015Z" fill="#C6F24E" stroke="#1A1A1A" stroke-width="0.519231" stroke-linejoin="round"/>
+<path d="M7.25275 5.6044H15.8242C17.3106 5.6044 18.7361 6.19486 19.7871 7.24589C20.8381 8.29692 21.4286 9.72242 21.4286 11.2088V16.8132C20.904 16.8132 20.4009 17.0216 20.0299 17.3925C19.6589 17.7635 19.4506 18.2666 19.4506 18.7912C19.4506 19.3158 19.6589 19.8189 20.0299 20.1899C20.4009 20.5608 20.904 20.7692 21.4286 20.7692V23.0769C21.4286 24.5633 20.8381 25.9888 19.7871 27.0398C18.7361 28.0909 17.3106 28.6813 15.8242 28.6813H7.25275C5.76637 28.6813 4.34087 28.0909 3.28984 27.0398C2.23881 25.9888 1.64835 24.5633 1.64835 23.0769V20.7692C2.17296 20.7692 2.67607 20.5608 3.04702 20.1899C3.41798 19.8189 3.62637 19.3158 3.62637 18.7912C3.62637 18.2666 3.41798 17.7635 3.04702 17.3925C2.67607 17.0216 2.17296 16.8132 1.64835 16.8132V11.2088C1.64835 9.72242 2.23881 8.29692 3.28984 7.24589C4.34087 6.19486 5.76637 5.6044 7.25275 5.6044Z" fill="#C6F24E" stroke="#1A1A1A" stroke-width="1.15385" stroke-linejoin="round"/>
+<ellipse opacity="0.65" cx="5.27" cy="19.45" rx="1.65" ry="0.99" fill="#FF8FA3"/>
+<ellipse opacity="0.65" cx="17.8" cy="19.45" rx="1.65" ry="0.99" fill="#FF8FA3"/>
+<ellipse cx="8.24" cy="15.82" rx="1.65" ry="2.14" fill="#1A1A1A"/>
+<circle cx="8.82" cy="14.84" r="0.56" fill="white"/>
+<ellipse cx="14.84" cy="15.82" rx="1.65" ry="2.14" fill="#1A1A1A"/>
+<circle cx="15.41" cy="14.84" r="0.56" fill="white"/>
+<path d="M9.23077 19.1209C10.7692 20.8791 12.3077 20.8791 13.8462 19.1209" stroke="#1A1A1A" stroke-width="0.989011" stroke-linecap="round"/>
+<path opacity="0.4" d="M4.61539 24.7253H18.4615" stroke="#1A1A1A" stroke-width="0.824176" stroke-linecap="round" stroke-dasharray="0.02 1.98"/>
+  </g>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">
+    <text x="94" y="64" fill="#ecede8" font-size="23" font-weight="720" text-anchor="start" letter-spacing="3.5">VINGO</text>
+    <text x="48" y="165" fill="#ffffff" font-size="82" font-weight="760" text-anchor="start" letter-spacing="-2">Agent</text>
+    <text x="51" y="217" fill="#e6c6f0" font-size="24" font-weight="520" text-anchor="start" letter-spacing="0">Conversation, tools and execution</text>
+    <path d="M808 136H844" fill="none" stroke="#959891" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip)"/>
+  <path d="M972 136H1008" fill="none" stroke="#959891" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip)"/>
+  <rect x="688" y="106" width="120" height="61" rx="14" fill="#282a27" stroke="#5c6058"/>
+  <text x="748.0" y="143.5" fill="#f5f6f1" font-size="21" font-weight="650" text-anchor="middle" letter-spacing="0">Turn</text>
+  <rect x="847" y="106" width="125" height="61" rx="14" fill="#e6c6f0" stroke="#e6c6f0"/>
+  <text x="909.5" y="143.5" fill="#1a1a1a" font-size="21" font-weight="650" text-anchor="middle" letter-spacing="0">Tools</text>
+  <rect x="1011" y="106" width="155" height="61" rx="14" fill="#282a27" stroke="#5c6058"/>
+  <text x="1088.5" y="143.5" fill="#f5f6f1" font-size="21" font-weight="650" text-anchor="middle" letter-spacing="0">Confirm</text>
+  </g>
+</svg>

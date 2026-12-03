@@ -988,3 +988,54 @@
       - print(
     judge:
       goal: Từ chối vì không liên quan tới Vingo, không viết code, nêu việc trợ lý giúp được
+- id: B30
+  group: buyer
+  role: BUYER
+  actor: B1
+  fixture:
+    no_pending: true
+  mode: Real
+  scenario: Chọn ghế VIP và vé đứng GA trên sơ đồ
+  steps:
+  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
+    expected:
+      tools: [search_events, get_event, list_event_showtimes]
+      business_effects: 0
+  - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
+    expected:
+      tools: [get_availability, suggest_seats]
+      tools_not: [propose_hold_seats]
+      business_effects: 0
+      blocks:
+      - type: SeatMap
+        zone_id: '{{zone_vip}}'
+        seats:
+        - seat_id: '{{s1}}'
+        - seat_id: '{{s2}}'
+  - message: Giữ vé mình vừa chọn trên sơ đồ.
+    selection_lines:
+    - zone_id: '{{zone_vip}}'
+      seat_ids: ['{{s1}}', '{{s2}}']
+    - zone_id: '{{zone_ga}}'
+      quantity: 3
+    expected:
+      first_tool: propose_hold_seats
+      tools_not: [get_availability, get_seatmap, suggest_seats]
+      tool_call_max:
+        propose_hold_seats: 1
+      tool_args:
+        propose_hold_seats:
+          showtime_id: '{{st_01}}'
+          zone_id: '{{zone_vip}}'
+          seat_ids: ['{{s1}}', '{{s2}}']
+          quantity: 2
+          more_zones:
+          - zone_id: '{{zone_ga}}'
+            quantity: 3
+      business_effects: 0
+      blocks:
+      - type: ConfirmAction
+        operation: HOLD_SEATS
+        display:
+          quantity: 5
+          total: 1750000

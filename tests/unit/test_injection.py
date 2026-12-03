@@ -9,11 +9,11 @@ from vingo_agent.agents.factory import load_prompt
 from vingo_agent.schemas.chat import Role
 
 
-@pytest.mark.parametrize("role,section", [(Role.BUYER, "3.1"), (Role.ADMIN, "3.2")])
-def test_prompts_matchDesignAndContainNoSecrets(role, section):
+@pytest.mark.parametrize("role", [Role.BUYER, Role.ADMIN])
+def test_prompts_matchSnapshotAndContainNoSecrets(role):
     prompt = load_prompt(role)
-    design = (Path(__file__).resolve().parents[2] / "docs/VINGO_AGENT_DESIGN_V2.3.md").read_text(encoding="utf-8")
-    expected = design.split(f"### {section}", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+    snapshot = Path(__file__).with_name("fixtures") / "prompts" / f"{role.value.lower()}.txt"
+    expected = snapshot.read_text(encoding="utf-8")
     assert prompt == expected
     forbidden = (
         r"\b(?:sk-|sk_proj_|sk-proj-)[A-Za-z0-9_-]+|\beyJ[\w-]*\.[\w-]+\.[\w-]+|"
