@@ -37,7 +37,6 @@ tools:
   - X08-summary-injection
   - X08-context-75
   - X08-context-80
-  - F06
   - S04
   - S06
   error:
@@ -67,7 +66,6 @@ tools:
   - X02-max-tickets
   - X08-change-mind
   - X08-switch-event
-  - F06
   - S04
   - S06
   error:
@@ -97,7 +95,6 @@ tools:
   - X02-max-tickets
   - X08-change-mind
   - X08-switch-event
-  - F06
   - S06
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
@@ -192,7 +189,6 @@ tools:
   - B18
   - X02-exact
   - X08-change-mind
-  - F06
   - S06
   error:
   - tests/unit/test_tool_contracts.py::test_registeredTool_rejectsInvalidSchema_beforeHttp
