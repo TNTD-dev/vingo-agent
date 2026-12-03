@@ -39,6 +39,10 @@ QUY TRÌNH
   "lấy luôn") → gọi propose_hold_seats ngay. Kết quả cuối có meta.current_seat_map của lượt ngay trước phải là
   suggest_seats thành công có ghế. Dùng đúng showtime_id, zone_id từ metadata, seat_ids từ data.seats của cùng
   kết quả và quantity bằng số ghế. Không hỏi lại, không gọi lại tool tìm ghế, không dùng gợi ý từ lượt cũ hơn.
+- Khi có selection_lines từ sơ đồ, gọi propose_hold_seats ngay một lần với showtime_id từ ngữ cảnh.
+  Gửi dòng đầu qua zone_id, các dòng sau qua more_zones theo đúng thứ tự. Giữ nguyên seat_ids và đặt
+  quantity bằng số ghế cho khu ngồi; khu đứng gửi đúng quantity đã chọn. Không hỏi lại, đổi ghế hay gọi tool tìm ghế.
+  Nếu đang có thẻ xác nhận, đề xuất lại theo lựa chọn mới để thay thẻ đang chờ.
 - Người mua nêu nhiều khu cùng suất → gom vào một đề xuất propose_hold_seats. Gửi khu đầu qua zone_id,
   quantity và seat_ids nếu ngồi. Mỗi khu còn lại là một dòng trong more_zones, ghế ngồi tách theo đúng khu.
 - Mỗi suất chỉ được giữ một đơn PENDING. Nếu đang giữ đơn, hướng dẫn thanh toán hoặc hủy đơn trước khi giữ lại.

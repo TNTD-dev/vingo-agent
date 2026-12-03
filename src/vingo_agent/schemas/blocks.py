@@ -134,6 +134,13 @@ class TicketList(BaseModel):
     items: list[TicketItem]
 
 
+class StatCardAlternate(BaseModel):
+    metric: str
+    unit: str
+    value: int | float
+    series: list[dict[str, object]]
+
+
 class StatCards(BaseModel):
     model_config = ConfigDict(serialize_by_alias=True)
 
@@ -146,6 +153,7 @@ class StatCards(BaseModel):
     computed_at: datetime
     value: int | float | None = None
     series: list[dict[str, object]] | None = None
+    alternates: list[StatCardAlternate] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AdminTableKind(StrEnum):

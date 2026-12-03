@@ -453,6 +453,8 @@ Trace của turn có thể theo dõi `chat.turn`, `context.build`, `context.comp
 
 ### Evaluation Runbook
 
+Case `B30` kiểm lựa chọn từ sơ đồ gồm ghế ngồi và vé đứng trong cùng một turn. Kết quả mong đợi là một lần gọi `propose_hold_seats` với khu bổ sung trong `more_zones`.
+
 Bộ case nằm trong `evals/cases`. Chế độ pytest dùng test node được liên kết, model giả và Testcontainers khi cần. Chế độ real dùng Backend test riêng, gateway VNPay sandbox, email sink, schema Flyway/Alembic đã migrate và key provider. Coverage đo ánh xạ tool/guardrail theo role. Report ở `evals/reports` ghi outcome, metric, gate và metadata phiên bản.
 
 ```bash

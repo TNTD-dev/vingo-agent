@@ -135,6 +135,7 @@ KPI và series cho cửa sổ được yêu cầu và cửa sổ trước đó.
 | --- | --- | --- |
 | `from, to, computed_at` | date-time | Khoảng `[from,to)` và mốc tính dữ liệu. |
 | `timezone` | literal | `Asia/Ho_Chi_Minh`. |
+| `group_by` | enum | `day` hoặc `month`, theo nhóm thời gian của request. |
 | `current, previous` | object | `{revenue: integer, tickets_sold: integer, new_users?: integer}`. |
 | `on_sale_showtimes` | integer | Số suất đang bán. |
 | `revenue, tickets` | object | `{metric: string, unit: string, from: date-time, to: date-time, timezone: string, computed_at: date-time, series: [{key: string, label: string, value: integer}]}`. |

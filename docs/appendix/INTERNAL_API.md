@@ -21,6 +21,7 @@ Backend chat proxy là client của hợp đồng Agent nội bộ. Các endpoin
 
 - `command_id` định danh lần gửi trong conversation. Dùng lại ID với payload đã chuẩn hóa khác trả `409 IDEMPOTENCY_CONFLICT`. Turn đã kết thúc có thể được phát lại, turn còn lease trả `409 TURN_IN_PROGRESS`.
 - Text được trim, lọc dữ liệu nhạy cảm và giới hạn bởi `MAX_INPUT_CHARS`, mặc định 4.000. Agent bỏ qua selection chưa có ResourceRef đúng loại, đồng thời có thể phát notice cảnh báo.
+- `selection_lines` chuyển lựa chọn nhiều khu từ sơ đồ Web. Runtime ghi ResourceRef cho các khu và ghế gửi lên, đưa các dòng vào context theo thứ tự request. Proposal dùng dòng đầu làm khu chính và các dòng sau trong `more_zones`, kiểm lại suất, ghế, sức chứa và giá qua Backend. Payload gửi cùng `selection` hoặc sai schema trả `422 VALIDATION_ERROR`. [SelectionLine](WIRE_SCHEMAS.md#selectionline)
 - `upload_ids` tối đa bốn ID, chỉ cho Admin và kiểm mỗi ID còn hiệu lực, đúng owner, không trùng. Mỗi message chấp nhận tối đa một draft trong `venue_draft`, `event_draft`, `showtime_draft`, `pricing_draft`. Các draft chỉ dành cho Admin và có validation nghiệp vụ bổ sung ngoài JSON Schema.
 - `visible_action` gửi ID và version của thẻ client đang hiển thị. Context này dùng cho quyết định bằng text khi vẫn khớp action hiện tại.
 

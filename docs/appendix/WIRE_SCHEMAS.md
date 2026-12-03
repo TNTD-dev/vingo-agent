@@ -6,6 +6,7 @@ Cột Required thể hiện field bắt buộc theo schema. Field có default ho
 
 ## Request Models
 
+- [`SelectionLine`](#selectionline)
 - [`EventDraft`](#eventdraft) · [`PricingDraft`](#pricingdraft) · [`PricingTierDraft`](#pricingtierdraft) · [`PricingZoneDraft`](#pricingzonedraft) · [`Selection`](#selection) · [`SelectionType`](#selectiontype)
 - [`ShowtimeDraft`](#showtimedraft) · [`VenueDraft`](#venuedraft) · [`VisibleAction`](#visibleaction) · [`SendMessageRequest`](#sendmessagerequest) · [`Buyer`](#buyer) · [`ConfirmRequest`](#confirmrequest)
 - [`RejectRequest`](#rejectrequest)
@@ -57,6 +58,16 @@ Cột Required thể hiện field bắt buộc theo schema. Field có default ho
 | `type` | [`SelectionType`](#selectiontype) | Có | — | — |
 | `ids` | `array` · `string (uuid)` | Có | Min items `1`<br>Max items `200` | — |
 
+### SelectionLine
+
+| Field | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `zone_id` | `string (uuid)` | Có | ID khu. |
+| `seat_ids` | `array` · `string (uuid)` | Có với ghế ngồi | 1–20 UUID khác nhau. |
+| `quantity` | `integer` | Có với vé đứng | 1–20. |
+
+Mỗi dòng gửi đúng một trong `seat_ids` và `quantity`. Gửi cả hai key bị từ chối, kể cả khi một giá trị là `null`.
+
 ### SelectionType
 
 `string` · Giá trị `["EVENT", "SHOWTIME", "ZONE", "SEATS", "ORDER", "TICKET"]`
@@ -100,6 +111,7 @@ Thẻ ConfirmAction đang hiện trên web; điều kiện để confirm/reject 
 | `command_id` | `string (uuid)` | Có | — | — |
 | `text` | `string` | Có | — | — |
 | `selection` | [`Selection`](#selection) hoặc `null` | Không | Mặc định `null` | — |
+| `selection_lines` | `array` · [`SelectionLine`](#selectionline) hoặc `null` | Không | Mặc định `null`; 1–10 khu khác nhau | Không gửi cùng `selection`. |
 | `visible_action` | [`VisibleAction`](#visibleaction) hoặc `null` | Không | Mặc định `null` | — |
 | `upload_ids` | `array` · `string (uuid)` | Không | Max items `4` | — |
 | `venue_draft` | [`VenueDraft`](#venuedraft) hoặc `null` | Không | Mặc định `null` | — |
@@ -511,6 +523,16 @@ Chỉ dựng từ kết quả thực thi createPayment; URL không bao giờ và
 | `computed_at` | `string (date-time)` | Có | — | — |
 | `value` | `integer` hoặc `number` hoặc `null` | Không | Mặc định `null` | — |
 | `series` | `array` · `object` hoặc `null` | Không | Mặc định `null`<br>anyOf #1 (Phần tử (Additional properties `true`)) | — |
+| `alternates` | `array` · [`StatCardAlternate`](#statcardalternate) hoặc `null` | Không | Lược khi `null` | Series bổ sung của dashboard. |
+
+### StatCardAlternate
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `metric` | `string` | Có |
+| `unit` | `string` | Có |
+| `value` | `integer` hoặc `number` | Có |
+| `series` | `array` · `object` | Có |
 
 ### TicketItem
 
@@ -651,5 +673,5 @@ Chỉ dựng từ kết quả thực thi createPayment; URL không bao giờ và
 
 ### Reporting Blocks
 
-- `StatCards` từ `queryMetric` mang `value`. Dashboard đưa `metric: "revenue"`, `unit: "VND"`, `value` từ `current.revenue` và `series` từ `revenue.series`. Mỗi phần tử series gồm `key`, `label`, `value`. Doanh thu kỳ trước và số vé vẫn có trong projection cho model. Các trường metric, unit, mốc thời gian đã khai báo tại [StatCards](#statcards).
+- `StatCards` từ `queryMetric` mang `value`. Dashboard đưa `metric: "revenue"`, `unit: "VND"`, `value` từ `current.revenue` và `series` từ `revenue.series`. Mỗi phần tử series gồm `key`, `label`, `value`. Dashboard thêm `alternates[]` cho số vé bán. Cả hai series có đủ bucket ngày hoặc tháng thuộc khoảng `[from,to)` theo timezone báo cáo, điền `0` khi dữ liệu nguồn không có bucket. Projection cho model vẫn có KPI kỳ trước. Các trường metric, unit, mốc thời gian đã khai báo tại [StatCards](#statcards).
 - `AdminTable` dùng `columns: string[]` và `rows: array[]`, mỗi giá trị tương ứng vị trí cột. `kind` chọn bảng. Một số table chỉ hiển thị tập con của projection cho model.
