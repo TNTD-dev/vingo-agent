@@ -29,15 +29,6 @@
   pytest:
   - tests/integration/test_actions.py::test_unknownCreate_isNeverRetried
   - tests/unit/test_action_specs.py::test_catalog_nonRetryableWrite_staysUnknown
-- id: F04
-  group: fault
-  role: BUYER
-  actor: B1
-  fixture: seed
-  mode: Backend
-  scenario: Hai buyer tranh ghế cuối
-  steps: []
-  link: ../vingo-backend/src/test/java/vingo/booking/HoldSeatsConcurrencyTest.java
 - id: F05
   group: fault
   role: BUYER
