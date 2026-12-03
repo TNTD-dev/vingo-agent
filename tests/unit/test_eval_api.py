@@ -1,4 +1,4 @@
-"""Hồi quy API cho selection và registry chưa phát hành."""
+"""Hồi quy API cho selection và phạm vi tool Admin Copilot."""
 
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -38,16 +38,17 @@ async def test_selection_ignoresUnknownRef_andWarns(turn_env, monkeypatch):
     assert "turn.completed" in response.text
 
 
-def test_unreleasedTools_absentFromBothRoles():
-    disabled = {
+def test_adminWorkflowTools_adminOnly_andRemovableByDisabledTools():
+    admin_only = {
         "propose_cancel_event",
         "propose_cancel_showtime",
         "propose_seat_layout",
         "propose_update_event_visibility",
         "propose_update_zone_sales",
     }
-    for role in Role:
-        assert not disabled & tools_for(role).keys()
+    assert not admin_only & tools_for(Role.BUYER).keys()
+    assert admin_only <= tools_for(Role.ADMIN).keys()
+    assert not admin_only & tools_for(Role.ADMIN, frozenset(admin_only)).keys()
 
 
 # Test của bộ eval: CI chưa chạy (pytest -m "not eval").

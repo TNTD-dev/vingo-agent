@@ -261,7 +261,7 @@ def test_coverage_mapsEveryRegisteredTool_andGuardrailsExceptRemovedG9():
     assert result["complete"], result
     assert len(result["guardrails"]) == 10
     assert len({r["tool"] for r in result["tools"]}) == 57
-    assert result["blocked"] > 0
+    assert result["blocked"] == 0
 
 
 def test_report_doesNotCountErrorsOrBlockedAsPass():
