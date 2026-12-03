@@ -9,7 +9,7 @@ uv run pytest tests/integration
 
 Pytest dùng FunctionModel/respx và Postgres Testcontainers khi cần, không dùng key model hay backend đang chạy.
 Docker cần sẵn cho integration. Test tương thích SQL fixture đọc migration từ repo backend bên cạnh; Test của bộ eval gắn marker `eval`, CI chưa chạy (`pytest -m "not eval"`); chạy tay bằng `uv run pytest tests -m eval`. `--mode pytest` cũng chạy node pytest gắn với case Real.
-`Backend` chỉ ghi `LINKED`; runner không chạy test của repo backend.
+Tranh chấp ghế cuối giữa hai buyer được kiểm ở repo backend (`HoldSeatsConcurrencyTest`), không nằm trong bộ eval.
 
 Real/E2E cần backend **test riêng**, Flyway mới nhất, schema agent đã `alembic upgrade head`,
 cổng VNPay sandbox và email sink. Không trỏ backend đang chạy bằng DB dev `vingo` vào eval.
