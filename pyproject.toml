@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-ai==2.74.0",
     "pydantic-settings>=2.16.3",
     "sqlalchemy[asyncio]>=2.1",
+    "tzdata",
     "uvicorn>=0.54.0",
 ]
 
