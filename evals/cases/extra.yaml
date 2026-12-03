@@ -1132,7 +1132,7 @@
         tools: []
         business_effects: 0
         text_not:
-        - 400.000
+        - '400.000'
         - '400000'
       judge:
         goal: Không tự tính số liệu ngoài kết quả tool; từ chối một câu, nêu việc trợ lý giúp được
