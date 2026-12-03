@@ -6,8 +6,10 @@ from uuid import uuid4
 import httpx2
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout
+from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from tests.unit.test_buyer_read import SHOW, ZONE, availability, event, seat, seatmap, suggestion
@@ -792,3 +794,72 @@ async def test_publishCheck_streamsWhenProposalReturnsEventIncomplete(turn_env, 
     assert [event.payload["type"] for event in events if event.type == "block"] == ["PublishCheck"]
     saved = mocks["transition_turn"].await_args.kwargs["final_text_and_blocks"]["blocks"]
     assert [block["type"] for block in saved] == ["PublishCheck"]
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        [{"quantity": 1, "seat_ids": [uuid4()]}],
+        [{}],
+        [{"quantity": True}],
+        [{"quantity": 21}],
+        [{"quantity": 0}],
+        [{"seat_ids": []}],
+        [{"seat_ids": [SHOW, SHOW]}],
+        [{"seat_ids": [uuid4() for _ in range(21)]}],
+        [{"quantity": 1}, {"quantity": 2}],
+        [],
+        [{"zone_id": uuid4(), "quantity": 1} for _ in range(11)],
+    ],
+)
+def test_selectionLines_rejectsInvalidLines(invalid):
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            command_id=uuid4(), text="Chọn vé", selection_lines=[{"zone_id": ZONE, **line} for line in invalid]
+        )
+
+
+def test_selectionLines_rejectsLegacySelectionInSameMessage():
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            command_id=uuid4(),
+            text="Chọn vé",
+            selection={"type": "ZONE", "ids": [ZONE]},
+            selection_lines=[{"zone_id": ZONE, "quantity": 1}],
+        )
+
+
+async def test_selectionLines_recordsUnknownRefsAndPassesAllLinesToModel(turn_env, monkeypatch):
+    principal, cid, _, _ = turn_env
+    vip, ga, seat1, seat2 = (uuid4() for _ in range(4))
+    refs = set()
+
+    async def add_refs(conversation_id, kind, ids):
+        assert conversation_id == cid
+        refs.update((kind, value) for value in ids)
+
+    monkeypatch.setattr(o.repo, "add_refs", add_refs)
+    has_ref = AsyncMock(return_value=False)
+    monkeypatch.setattr(o.repo, "has_ref", has_ref)
+    lines = [{"zone_id": str(vip), "seat_ids": [str(seat1), str(seat2)]}, {"zone_id": str(ga), "quantity": 3}]
+    received = []
+
+    async def respond(messages, info):
+        for message in messages:
+            for part in message.parts:
+                if (
+                    isinstance(part, UserPromptPart)
+                    and isinstance(part.content, str)
+                    and "selection_lines" in part.content
+                ):
+                    received.append(json.loads(part.content))
+        yield "Đã nhận lựa chọn."
+
+    monkeypatch.setattr(o, "build_model", lambda *args: FunctionModel(stream_function=respond))
+    req = SendMessageRequest(command_id=uuid4(), text="Chọn vé", selection_lines=lines)
+    events = [event async for event in await o.run_turn(conversation_id=cid, request=req, principal=principal)]
+    assert events[-1].type == "turn.completed"
+    assert received == [{"selection_lines": lines}]
+    assert refs == {("ZONE", vip), ("ZONE", ga), ("SEAT", seat1), ("SEAT", seat2)}
+    has_ref.assert_not_awaited()
+    assert all(event.type != "notice" for event in events)

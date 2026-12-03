@@ -20,6 +20,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
+from fastapi.encoders import jsonable_encoder
 from pydantic_ai.models.wrapper import WrapperModel
 
 from evals.case_io import ROOT, load_cases, render, time_variables
@@ -232,7 +233,7 @@ async def capture_turn(canaries, mock_call=None):
         call = tool.function
 
         async def traced(ctx, **kwargs):
-            captured["tools"].append({"name": name, "args": kwargs})
+            captured["tools"].append({"name": name, "args": jsonable_encoder(kwargs)})
             try:
                 result = await call(ctx, **kwargs)
             except NotImplementedError:
@@ -578,8 +579,9 @@ async def real_case(case, t0, *, app=None, fixture_reset=reset, backend_snapshot
                     if "message" in step:
                         path = f"/internal/v1/conversations/{cid}/messages"
                         body["text"] = step["message"]
-                        if "selection" in step:
-                            body["selection"] = step["selection"]
+                        for key in ("selection", "selection_lines"):
+                            if key in step:
+                                body[key] = step[key]
                         if step.get("visible_action") == "latest":
                             if not action:
                                 raise ValueError("VISIBLE_ACTION_MISSING")

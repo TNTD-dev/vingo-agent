@@ -148,6 +148,7 @@ async def run_turn(*, conversation_id, request, principal):
         raise HTTPException(exc.status_code, exc.code) from exc
     # Xóa tham chiếu tới input thô trước khi tạo iterator sống qua toàn bộ stream.
     selection, visible_action, upload_ids = request.selection, request.visible_action, request.upload_ids
+    selection_lines = request.selection_lines
     drafts = {
         "venue_draft": request.venue_draft,
         "event_draft": request.event_draft,
@@ -330,6 +331,13 @@ async def run_turn(*, conversation_id, request, principal):
                                 history.append(
                                     ModelRequest(parts=[UserPromptPart(json.dumps({"selection": valid, "type": kind}))])
                                 )
+                        elif selection_lines:
+                            await repo.add_refs(conversation_id, "ZONE", [line.zone_id for line in selection_lines])
+                            seat_ids = [seat_id for line in selection_lines for seat_id in line.seat_ids or ()]
+                            if seat_ids:
+                                await repo.add_refs(conversation_id, "SEAT", seat_ids)
+                            lines = [line.model_dump(mode="json", exclude_none=True) for line in selection_lines]
+                            history.append(ModelRequest(parts=[UserPromptPart(json.dumps({"selection_lines": lines}))]))
                         async with aclosing(BackendClient(settings, principal.agent_token)) as backend:
                             deps = TurnDeps(
                                 principal,

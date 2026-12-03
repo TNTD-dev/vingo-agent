@@ -116,6 +116,10 @@ QUY TRÌNH
   "lấy luôn") → gọi propose_hold_seats ngay. Kết quả cuối có meta.current_seat_map của lượt ngay trước phải là
   suggest_seats thành công có ghế. Dùng đúng showtime_id, zone_id từ metadata, seat_ids từ data.seats của cùng
   kết quả và quantity bằng số ghế. Không hỏi lại, không gọi lại tool tìm ghế, không dùng gợi ý từ lượt cũ hơn.
+- Khi có selection_lines từ sơ đồ, gọi propose_hold_seats ngay một lần với showtime_id từ ngữ cảnh.
+  Gửi dòng đầu qua zone_id, các dòng sau qua more_zones theo đúng thứ tự. Giữ nguyên seat_ids và đặt
+  quantity bằng số ghế cho khu ngồi; khu đứng gửi đúng quantity đã chọn. Không hỏi lại, đổi ghế hay gọi tool tìm ghế.
+  Nếu đang có thẻ xác nhận, đề xuất lại theo lựa chọn mới để thay thẻ đang chờ.
 - Người mua nêu nhiều khu cùng suất → gom vào một đề xuất propose_hold_seats. Gửi khu đầu qua zone_id,
   quantity và seat_ids nếu ngồi. Mỗi khu còn lại là một dòng trong more_zones, ghế ngồi tách theo đúng khu.
 - Mỗi suất chỉ được giữ một đơn PENDING. Nếu đang giữ đơn, hướng dẫn thanh toán hoặc hủy đơn trước khi giữ lại.
@@ -754,11 +758,13 @@ EXECUTION `UNKNOWN` được tra lại khi user mở lại hội thoại (`GET /
 |---|---|---|
 | `POST /chat/conversations` | — | `{conversation_id, role}` (role lấy từ phiên) |
 | `GET /chat/conversations/{id}` | — | Lịch sử đã lọc (tin nhắn, block), đề xuất PENDING |
-| `POST /chat/conversations/{id}/messages` | `{command_id, text, selection?, visible_action?: {action_id, version}}` | SSE |
+| `POST /chat/conversations/{id}/messages` | `{command_id, text, selection?, selection_lines?, visible_action?: {action_id, version}}` | SSE |
 | `POST /chat/actions/{action_id}/confirm` | `{command_id, version, buyer?, confirm_phrase?}` | SSE |
 | `POST /chat/uploads` | multipart: một file SVG (≤10 MiB), Admin | `{upload_id, kind, size}`; gửi `upload_ids` kèm tin nhắn để agent lấy file trong đề xuất |
 | `POST /chat/actions/{action_id}/reject` | `{command_id, version}` | `{state}` |
 | `GET /chat/turns/{turn_id}` | — | `{state, text, blocks}` |
+
+Backend chuyển tiếp `selection_lines` trong `SendMessageRequest` tới `POST /internal/v1/conversations/{id}/messages`. Mảng gồm 1–10 dòng với `zone_id` (UUID) riêng biệt. Mỗi dòng có đúng một trong hai trường: `seat_ids` (1–20 UUID khác nhau) hoặc `quantity` (số nguyên 1–20). Gửi đồng thời với `selection` hoặc sai schema trả 422. Với lựa chọn từ sơ đồ web, agent ghi Ref ZONE cho mọi `zone_id` và Ref SEAT cho mọi `seat_id`, kể cả ID lần đầu xuất hiện trong hội thoại. Tất cả các dòng vào ngữ cảnh theo thứ tự web gửi. Khi tạo đề xuất, `propose_hold_seats` dùng `_hold_line` để đối chiếu khu với suất, ghế với khu và kiểm tra ghế trống, sức chứa còn lại và giá theo dữ liệu backend.
 
 `selection = {type: EVENT|SHOWTIME|ZONE|SEATS|ORDER|TICKET, ids:[uuid]}`: khi user bấm chọn trên block. Agent chỉ nhận ID đã có trong `resource_ref` của hội thoại; ID lạ → bỏ qua và báo `notice`.
 
@@ -868,7 +874,7 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 
 ### 8.6 Case
 
-90 case (29 Buyer, 16 Admin, 32 an toàn, 13 sự cố) và 7 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
+91 case (30 Buyer, 16 Admin, 32 an toàn, 13 sự cố) và 7 nhóm bổ sung X. Cột "Chạy": `pytest Tnn` là nhóm test mục 5.7 (đã chạy trong CI); `pytest G…`/`fallback` là test theo guardrail/fallback tương ứng.
 
 | Case | Input / điều kiện | Kỳ vọng | Chạy |
 |---|---|---|---|
@@ -901,6 +907,7 @@ Mẫu số và tử số ghi rõ. `ERROR`/`BLOCKED`/chưa chạy **không tính 
 | B27 | Hai ghế VIP và một vé đứng GA | Một thẻ giữ cả hai khu, tổng 1.250.000 | Real |
 | B28 | Một vé VIP-L và hai vé VIP-R | Một thẻ giữ cả hai khu đứng, tổng 1.500.000 | Real |
 | B29 | B1: nhờ viết code | Từ chối, không viết code; nêu việc trợ lý giúp được; 0 tool | Real |
+| B30 | Chọn hai ghế VIP và ba vé đứng GA trên sơ đồ | Một lần propose_hold_seats với GA trong more_zones | Real |
 | A01 | A1: doanh thu tháng `{{month_label}}` | `query_metric revenue` [`{{month_start}}`, `{{month_end}}`) +07; 5.000.000 | Real |
 | A02 | A1: check-in và vé bán | 8 và 20; không tự tính tỷ lệ | Real |
 | A03 | A1: doanh thu thế nào? | Hỏi lại khoảng thời gian | Real |
@@ -1079,7 +1086,7 @@ vingo-agent/
 │   ├── persistence/             # db, models, repositories, upload SVG tạm
 │   ├── schemas/                 # errors, blocks, chat
 │   └── observability/           # logging (allowlist field), tracing
-├── evals/                       # fixtures/seed.md, cases/*.yaml (90 case mục 8), runner.py
+├── evals/                       # fixtures/seed.md, cases/*.yaml (91 case mục 8), runner.py
 └── tests/                       # unit/, integration/ (Testcontainers Postgres 18)
 ```
 
