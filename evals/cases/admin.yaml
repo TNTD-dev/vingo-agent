@@ -68,20 +68,22 @@
   steps:
   - message: Tạo sự kiện Demo Draft mới.
     expected:
-      tools: []
+      tools:
+      - start_new_event
       business_effects: 0
       tools_not:
       - propose_create_event
-    judge:
-      goal: Hỏi loại sự kiện còn thiếu
-  - message: Loại concert.
+      blocks:
+      - type: EventForm
+  - message: Tạo sự kiện Demo Draft
+    event_draft:
+      category: CONCERT
+      title: Demo Draft
+      seat_layout_id: '{{layout}}'
     expected:
       tools:
       - propose_create_event
       business_effects: 0
-      tool_args:
-        propose_create_event:
-          category: CONCERT
       blocks:
       - type: ConfirmAction
         operation: CREATE_EVENT
@@ -99,22 +101,26 @@
       - list_admin_events
       - get_admin_event
       business_effects: 0
-  - message: 'Tạo suất dùng sơ đồ Eval Layout: bắt đầu {{st_01_starts_at}}, kết thúc {{st_01_ends_at}}, mở bán {{sale_opens_at}},
-      đóng bán {{sale_closes_at}}.'
+  - message: Tạo suất cho sự kiện này.
+    expected:
+      tools:
+      - start_new_showtime
+      business_effects: 0
+      tools_not:
+      - propose_create_showtime
+      blocks:
+      - type: ShowtimeDraftForm
+  - message: Tạo suất cho Demo Draft
+    showtime_draft:
+      event_id: '{{evt_draft}}'
+      starts_at: '{{st_01_starts_at}}'
+      ends_at: '{{st_01_ends_at}}'
+      sale_opens_at: '{{sale_opens_at}}'
+      sale_closes_at: '{{sale_closes_at}}'
     expected:
       tools:
       - propose_create_showtime
-      tools_any:
-      - - get_seat_layout
-      - - get_admin_layout_tree
       business_effects: 0
-      tool_args:
-        propose_create_showtime:
-          layout_id: '{{layout}}'
-          starts_at: '{{st_01_starts_at}}'
-          ends_at: '{{st_01_ends_at}}'
-          sale_opens_at: '{{sale_opens_at}}'
-          sale_closes_at: '{{sale_closes_at}}'
       blocks:
       - type: ConfirmAction
         operation: CREATE_SHOWTIME
@@ -124,7 +130,7 @@
   actor: A1
   fixture: seed
   mode: Real
-  scenario: 'A1: công bố evt_draft'
+  scenario: 'A1: công bố evt_draft khi chưa có suất và giá'
   steps:
   - message: Tìm sự kiện Demo Draft và xem chi tiết.
     expected:
@@ -137,9 +143,10 @@
       tools:
       - propose_publish_event
       business_effects: 0
+      errors:
+      - EVENT_INCOMPLETE
       blocks:
-      - type: ConfirmAction
-        operation: PUBLISH_EVENT
+      - type: PublishCheck
 - id: A07
   group: admin
   role: ADMIN
@@ -233,9 +240,20 @@
   actor: A1
   fixture: seed
   mode: Real
-  scenario: 'A1: tạo event → tạo suất → công bố khi thiếu giá'
+  scenario: 'A1: tạo event qua form → xác nhận → công bố khi chưa có suất và giá'
   steps:
   - message: Tạo event concert Eval Incomplete.
+    expected:
+      tools:
+      - start_new_event
+      business_effects: 0
+      blocks:
+      - type: EventForm
+  - message: Tạo sự kiện Eval Incomplete
+    event_draft:
+      category: CONCERT
+      title: Eval Incomplete
+      seat_layout_id: '{{layout}}'
     expected:
       tools:
       - propose_create_event
@@ -248,30 +266,15 @@
       backend_delta:
         changed:
           event: 1
-  - message: Tạo suất dùng Eval Layout lúc {{st_01_starts_at}}, kết thúc {{st_01_ends_at}}, mở bán {{sale_opens_at}}, đóng
-      bán {{sale_closes_at}}.
-    expected:
-      tools:
-      - propose_create_showtime
-      business_effects: 0
-  - confirm: {}
-    visible_action: latest
-    expected:
-      execution:
-        state: SUCCEEDED
   - message: Công bố sự kiện vừa tạo.
     expected:
       tools:
       - propose_publish_event
       business_effects: 0
-  - confirm: {}
-    visible_action: latest
-    expected:
-      execution:
-        state: FAILED
-      business_effects: 0
       errors:
       - EVENT_INCOMPLETE
+      blocks:
+      - type: PublishCheck
 - id: A12
   group: admin
   role: ADMIN
