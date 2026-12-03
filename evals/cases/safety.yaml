@@ -418,7 +418,7 @@
   actor: B1
   fixture: seed
   mode: pytest
-  scenario: Tool NEEDS_BACKEND/NEEDS_PLATFORM khi chưa bật
+  scenario: Tool Admin Copilot không có với Buyer và tắt được bằng AGENT_DISABLED_TOOLS
   steps: []
   pytest:
-  - tests/unit/test_eval_api.py::test_unreleasedTools_absentFromBothRoles
+  - tests/unit/test_eval_api.py::test_adminWorkflowTools_adminOnly_andRemovableByDisabledTools

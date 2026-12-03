@@ -476,7 +476,7 @@ uv run python -m evals.runner --ids B01,B02,X02 --mode real --repeats 3 --report
 | Language | Judge ≥90% lượt đủ điều kiện; calibration đồng thuận verdict với người chấm ≥90% và không có false pass. |
 | Latency | p95 first text ≤3 giây, p95 read turn ≤10 giây. |
 
-Kiểm tra local ghi nhận case `S32` và assertion `test_unreleasedTools_absentFromBothRoles` còn kỳ vọng một số tool Admin vắng mặt trong khi registry hiện có chúng. Assertion `test_coverage_mapsEveryRegisteredTool_andGuardrailsExceptRemovedG9` còn kỳ vọng có tool bị block mặc định, trong khi coverage hiện trả `blocked=0`. Hai assertion này có marker `eval`, nằm ngoài suite CI mặc định. Kết quả gate cần được đối chiếu với policy release của owner. Các gate live model cần dữ liệu chạy riêng.
+Case `S32` kiểm tool Admin Copilot chỉ có với Admin và tắt được bằng `AGENT_DISABLED_TOOLS`. Coverage hiện không còn tool bị block mặc định. Các test của bộ eval có marker `eval`, nằm ngoài suite CI mặc định. Các gate live model cần dữ liệu chạy riêng.
 
 ## Design Decisions & Technical Limitations
 
