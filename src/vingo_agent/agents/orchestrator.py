@@ -7,8 +7,8 @@ import logging
 import time
 from contextlib import aclosing
 from dataclasses import replace
-from datetime import UTC, datetime
-from zoneinfo import ZoneInfo
+from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 from pydantic_ai import Agent
@@ -221,7 +221,11 @@ async def run_turn(*, conversation_id, request, principal):
                             model.mid_stream_limits = limits
                         pending = await repo.get_pending_action(conversation_id)
                         prompt = load_prompt(principal.role)
-                        now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).isoformat()
+                        try:
+                            vn_tz = ZoneInfo("Asia/Ho_Chi_Minh")
+                        except ZoneInfoNotFoundError:
+                            vn_tz = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
+                        now = datetime.now(vn_tz).isoformat()
                         open_form = None
                         if principal.role == "ADMIN" and draft_kind is None:
                             open_form = open_form_context(await repo.latest_turn_blocks(conversation_id))

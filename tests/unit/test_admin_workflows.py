@@ -240,7 +240,12 @@ async def test_venueDraft_controlsStagedImport_andPreviewReachesStream(turn_env,
     monkeypatch.setattr(orchestrator, "BackendClient", lambda *_: backend)
     session_id, overview_upload, layout_upload, layout_file = (str(uuid4()) for _ in range(4))
     uploads = [overview_upload, layout_upload]
-    req = SendMessageRequest(command_id=uuid4(), text="Tạo sân", upload_ids=uploads, venue_draft=venue_draft())
+    req = SendMessageRequest(
+        command_id=uuid4(),
+        text="Tạo sân",
+        upload_ids=uploads,
+        venue_draft=venue_draft() | {"seat_map_types": ["CONCERT"]},
+    )
     contents = dict(zip(req.upload_ids, [b"<svg>overview</svg>", b"<svg>layout</svg>"], strict=True))
     monkeypatch.setattr(admin_workflows, "get_uploads", AsyncMock(return_value=contents))
     issue = {"reason": "DUPLICATE_ZONE_ID", "message": "Trùng mã khu", "layer_id": "ZONE__A1__SEATED"}
@@ -316,7 +321,7 @@ async def test_venueDraft_controlsStagedImport_andPreviewReachesStream(turn_env,
             "venue": {key: value for key, value in venue_draft().items() if not key.startswith("layout_")},
             "layout_name": "Sân chính",
             "layout_type": "FOOTBALL",
-            "file_layout_types": {layout_file: "FOOTBALL"},
+            "file_layout_types": {layout_file: "CONCERT"},
         },
     }
     streamed = [e.payload for e in events if e.type == "block"]
@@ -584,3 +589,34 @@ async def test_execute_updateZoneSales_detectsStaleLayoutOrSales_andExecutesWhen
         Operation.UPDATE_ZONE_SALES, backend=timeout_applied_backend, payload=payload, idempotency_key=uuid4()
     ) == ("SUCCEEDED", None, {})
     timeout_applied_backend.write.assert_awaited_once()
+
+
+def test_venue_form_accepts_seat_map_types_and_rejects_invalid_types():
+    request = SendMessageRequest(
+        command_id=uuid4(), text="Tạo sân", venue_draft=venue_draft() | {"seat_map_types": ["FOOTBALL", "CONCERT"]}
+    )
+    assert request.venue_draft.seat_map_types == ["FOOTBALL", "CONCERT"]
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            command_id=uuid4(), text="Tạo sân", venue_draft=venue_draft() | {"seat_map_types": ["OTHER"]}
+        )
+
+
+async def test_venue_form_wrong_file_role_returns_error_instead_of_type_error(admin, monkeypatch):
+    from vingo_agent.schemas.chat import VenueDraft
+
+    ctx, _ = admin
+    ids = [uuid4(), uuid4()]
+    ctx.deps.venue_draft = VenueDraft(**venue_draft(), seat_map_types=["FOOTBALL"])
+    ctx.deps.message_upload_ids = tuple(ids)
+    monkeypatch.setattr(admin_workflows, "get_uploads", AsyncMock(return_value=dict.fromkeys(ids, b"svg")))
+    session = {"id": str(uuid4()), "revision": 0, "status": "DRAFT"}
+    ctx.deps.backend.stage_import.side_effect = [
+        session,
+        session | {"revision": 1, "files": [{"id": str(uuid4()), "role": "SEAT_LAYOUT"}]},
+    ]
+    result = await admin_workflows.propose_seat_layout(ctx, ids)
+    assert result["ok"] is False
+    assert result["error"]["code"] == "INVALID_SEAT_LAYOUT"
+    assert result["error"]["message"]
+    ctx.deps.backend.write.assert_not_awaited()

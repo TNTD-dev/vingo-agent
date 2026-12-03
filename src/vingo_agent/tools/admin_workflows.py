@@ -1,9 +1,14 @@
 """Huỷ, ẩn/hiện và nhập sơ đồ qua đề xuất Admin."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+try:
+    VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+except ZoneInfoNotFoundError:
+    VN_TZ = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
 
 from pydantic import Field
 from pydantic_ai import RunContext
@@ -75,7 +80,7 @@ async def propose_cancel_showtime(ctx: RunContext[TurnDeps], event_id: UUID, sho
     ):
         raise ToolError("SHOWTIME_LOCKED")
     before = snapshot(Operation.CANCEL_SHOWTIME, event, path)
-    local_time = datetime.fromisoformat(timestamp(show.get("starts_at"))).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+    local_time = datetime.fromisoformat(timestamp(show.get("starts_at"))).astimezone(VN_TZ)
     phrase = local_time.strftime("%H:%M %d/%m/%Y")
     display = {
         "confirm_phrase": phrase,
@@ -166,6 +171,12 @@ async def propose_seat_layout(
         if set(upload_ids) != set(deps.message_upload_ids):
             raise ToolError("INVALID_REFERENCE")
         upload_ids = list(deps.message_upload_ids)
+    if (
+        venue_draft is not None
+        and venue_draft.seat_map_types
+        and len(venue_draft.seat_map_types) != len(upload_ids) - 1
+    ):
+        raise ToolError("INVALID_ARGUMENT")
     minimum_files = 1 if overview_id is not None else 2
     if len(upload_ids) < minimum_files:
         raise ToolError("INVALID_ARGUMENT")
@@ -192,7 +203,9 @@ async def propose_seat_layout(
     draft = {"layout_name": layout_name, "layout_type": layout_type}
     if venue_id is None:
         if venue_draft is not None:
-            draft["venue"] = venue_draft.model_dump(exclude={"layout_name", "layout_type"}, exclude_none=True)
+            draft["venue"] = venue_draft.model_dump(
+                exclude={"layout_name", "layout_type", "seat_map_types"}, exclude_none=True
+            )
         else:
             draft["venue"] = {"name": _required(venue_name), "address": _required(address), "city": _required(city)}
             if district is not None:
@@ -205,6 +218,9 @@ async def propose_seat_layout(
     session = await backend.stage_import("createVenueImport", body=create)
     session_id = uuid_text(session.get("id"))
     path = {"session_id": session_id}
+    file_types = {}
+    known_files = set()
+    selected_types = (venue_draft.seat_map_types or [layout_type] * (len(upload_ids) - 1)) if venue_draft else []
     for index, upload_id in enumerate(upload_ids, 1):
         session = await backend.stage_import(
             "uploadVenueImportFiles",
@@ -212,8 +228,17 @@ async def propose_seat_layout(
             form={"revision": str(_revision(session, session_id))},
             files=[("files", (f"layout-{index}.svg", uploads[upload_id], "image/svg+xml"))],
         )
+        current_files = rows(session, "files")
+        if venue_draft is not None:
+            added = [file for file in current_files if uuid_text(file.get("id")) not in known_files]
+            expected_role = "OVERVIEW" if index == 1 else "SEAT_LAYOUT"
+            if len(added) != 1 or added[0].get("role") != expected_role:
+                raise ToolError("INVALID_SEAT_LAYOUT", message="Tệp SVG không đúng loại hoặc bị trùng.")
+            if index > 1:
+                file_types[uuid_text(added[0].get("id"))] = selected_types[index - 2]
+        known_files = {uuid_text(file.get("id")) for file in current_files}
     files = rows(session, "files")
-    draft["file_layout_types"] = {
+    draft["file_layout_types"] = file_types or {
         uuid_text(file.get("id")): layout_type for file in files if file.get("role") == "SEAT_LAYOUT"
     }
     session = await backend.stage_import(

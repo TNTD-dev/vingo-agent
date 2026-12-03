@@ -123,3 +123,28 @@ async def test_inputUsageMigration_roundTripsWithoutChangingExistingTurns(databa
         # Không để các test sau ở revision cũ nếu assertion trong nhánh downgrade thất bại.
         subprocess.run(["alembic", "upgrade", "head"], check=True, env=env)
         await engine.dispose()
+
+
+async def test_upload_retry_reuses_existing_file_even_at_owner_limit(database_url, monkeypatch):
+    import asyncio
+
+    engine = create_async_engine(database_url)
+    monkeypatch.setattr(uploads, "transaction", engine.begin)
+    owner, other_owner = uuid4(), uuid4()
+    content = b'<svg xmlns="http://www.w3.org/2000/svg"><!-- retry --></svg>'
+    try:
+        ids = [await uploads.save_upload(owner, content)]
+        for index in range(uploads.MAX_UPLOADS_PER_OWNER - 1):
+            ids.append(await uploads.save_upload(owner, content + str(index).encode()))
+        assert all(ids)
+        assert await uploads.save_upload(owner, b"new unique file") is None
+        retries = await asyncio.gather(*(uploads.save_upload(owner, content) for _ in range(4)))
+        assert retries == [ids[0]] * 4
+        assert await uploads.save_upload(other_owner, content) != ids[0]
+        async with engine.connect() as connection:
+            count = await connection.scalar(
+                text("SELECT count(*) FROM agent.chat_upload WHERE owner_id=:owner"), {"owner": owner}
+            )
+        assert count == uploads.MAX_UPLOADS_PER_OWNER
+    finally:
+        await engine.dispose()
