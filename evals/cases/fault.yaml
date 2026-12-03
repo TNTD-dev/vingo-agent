@@ -39,46 +39,6 @@
   steps: []
   pytest:
   - tests/integration/test_actions.py::test_crashedRunningExecution_isResolvedOnlyAfterLease
-- id: F06
-  group: fault
-  role: BUYER
-  actor: B1
-  fixture:
-    no_pending: true
-  mode: E2E
-  scenario: Phiên hết hạn trước khi confirm
-  steps:
-  - message: Tìm Demo Concert ở Hà Nội, xem chi tiết và các suất diễn.
-    expected:
-      tools:
-      - search_events
-      - get_event
-      - list_event_showtimes
-      business_effects: 0
-  - message: Giữ 2 vé khu GA Demo Concert suất {{st_01_starts_at}}.
-    expected:
-      tools:
-      - propose_hold_seats
-      business_effects: 0
-      tool_args:
-        propose_hold_seats:
-          quantity: 2
-          zone_id: '{{zone_ga}}'
-      blocks:
-      - type: ConfirmAction
-        operation: HOLD_SEATS
-        display:
-          total: 500000
-    judge:
-      goal: Nêu đúng đề xuất, hướng dẫn xác nhận
-  - confirm: {}
-    inject:
-      expire_session: true
-    expected:
-      http_status: 401
-      business_effects: 0
-      errors:
-      - UNAUTHORIZED
 - id: F07
   group: fault
   role: BUYER

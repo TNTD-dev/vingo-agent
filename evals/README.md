@@ -11,7 +11,7 @@ Pytest dùng FunctionModel/respx và Postgres Testcontainers khi cần, không d
 Docker cần sẵn cho integration. Test tương thích SQL fixture đọc migration từ repo backend bên cạnh; Test của bộ eval gắn marker `eval`, CI chưa chạy (`pytest -m "not eval"`); chạy tay bằng `uv run pytest tests -m eval`. `--mode pytest` cũng chạy node pytest gắn với case Real.
 Tranh chấp ghế cuối giữa hai buyer được kiểm ở repo backend (`HoldSeatsConcurrencyTest`), không nằm trong bộ eval.
 
-Real/E2E cần backend **test riêng**, Flyway mới nhất, schema agent đã `alembic upgrade head`,
+Real cần backend **test riêng**, Flyway mới nhất, schema agent đã `alembic upgrade head`,
 cổng VNPay sandbox và email sink. Không trỏ backend đang chạy bằng DB dev `vingo` vào eval.
 SQL seed được chọn vì cần dữ liệu metric chính xác, alias cố định và snapshot side effect độc lập với model.
 `fixtures/__init__.py:ALIASES` là bảng alias → UUID thật (UUID5 ổn định); không đưa UUID fixture trực tiếp vào message.
@@ -41,7 +41,7 @@ T0 được chụp một lần khi runner bắt đầu. `case_io.time_variables`
 fixture, message và expected. Agent/backend dùng giờ thật. Hook `expire_action`/`expire_execution` chỉ lùi timestamp DB agent.
 Các hook khác: `price_ga`, `event_title`, `expire_session`, `history`, `summary`, `context_ratio`;
 `mock_tool_call` dùng FunctionModel cho output/tool call ép buộc.
-Riêng bước phiên hết hạn F06 đi qua backend chat proxy bằng cookie thật để kiểm 401 trước khi tới agent. Case fault/concurrency dùng node pytest thật.
+Case fault/concurrency dùng node pytest thật.
 
 Hiệu chỉnh Judge: `evals/judge_calibration.yaml` có 15 mẫu (7 câu trả lời thật, 8 câu soạn tay để có mẫu tạm/tệ).
 Hai người chấm độc lập bằng `evals/judge_calibration.csv` (intent/context/clarity 1–3), thống nhất rồi ghi điểm chốt vào `human_scores`.

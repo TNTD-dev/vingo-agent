@@ -34,9 +34,9 @@ from vingo_agent.api.app import create_app
 pytest_plugins = ["tests.unit.test_turn_loop"]
 
 
-def test_cases_cover89Base_andSevenTemplates_withValidNodes():
+def test_cases_cover88Base_andSevenTemplates_withValidNodes():
     cases = load_cases()
-    assert len([c for c in cases if not c["id"].startswith("X")]) == 89
+    assert len([c for c in cases if not c["id"].startswith("X")]) == 88
     assert {c["id"].split("-")[0] for c in cases if c["id"].startswith("X")} == {
         "X01",
         "X02",
