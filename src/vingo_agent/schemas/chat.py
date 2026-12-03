@@ -65,6 +65,7 @@ class VenueDraft(Strict):
     lng: float | None = Field(default=None, ge=-180, le=180)
     layout_name: VenueName
     layout_type: LayoutType
+    seat_map_types: list[LayoutType] | None = Field(default=None, max_length=3)
 
 
 EventCategory = Literal["FOOTBALL", "CONCERT"]

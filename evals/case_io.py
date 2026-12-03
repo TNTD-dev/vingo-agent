@@ -1,14 +1,17 @@
 """Đọc case, render alias/T0; không đưa UUID fixture thẳng vào lời nhắn model."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
 ROOT = Path(__file__).parent
-VN = ZoneInfo("Asia/Ho_Chi_Minh")
+try:
+    VN = ZoneInfo("Asia/Ho_Chi_Minh")
+except ZoneInfoNotFoundError:
+    VN = timezone(timedelta(hours=7), "Asia/Ho_Chi_Minh")
 
 
 def time_variables(t0: datetime) -> dict:

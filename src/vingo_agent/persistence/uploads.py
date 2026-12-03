@@ -16,6 +16,14 @@ async def save_upload(owner_id, content):
     async with transaction() as conn:
         await conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:owner, 0))"), {"owner": str(owner_id)})
         await conn.execute(delete(chat_upload).where(chat_upload.c.expires_at <= now))
+        existing = await conn.scalar(
+            select(chat_upload.c.id)
+            .where(chat_upload.c.owner_id == owner_id, chat_upload.c.content == content)
+            .order_by(chat_upload.c.expires_at.desc())
+            .limit(1)
+        )
+        if existing is not None:
+            return existing
         count = await conn.scalar(
             select(func.count()).select_from(chat_upload).where(chat_upload.c.owner_id == owner_id)
         )
