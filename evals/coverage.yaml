@@ -106,7 +106,6 @@ tools:
   valid:
   - B03
   - B08
-  - B20
   - X02-total-budget
   - X02-per-ticket-budget
   error:

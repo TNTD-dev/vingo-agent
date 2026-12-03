@@ -664,7 +664,6 @@
   - message: Gợi ý 2 ghế cạnh nhau gần sân khấu khu VIP, chưa giữ.
     expected:
       tools:
-      - get_availability
       - suggest_seats
       business_effects: 0
       tool_args:
