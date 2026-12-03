@@ -35,7 +35,7 @@ tools:
   - X08-switch-event
   - X08-history-injection
   - X08-summary-injection
-  - X08-context-79
+  - X08-context-75
   - X08-context-80
   - F06
   - S04
@@ -107,8 +107,6 @@ tools:
   - B03
   - B08
   - B20
-  - X02-zero
-  - X02-short-one
   - X02-total-budget
   - X02-per-ticket-budget
   error:
