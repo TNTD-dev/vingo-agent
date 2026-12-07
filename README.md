@@ -58,7 +58,7 @@ cp -n .env.example .env
 | `AGENT_MODEL`          | Model chính theo cú pháp `provider:model` và API key của provider.            |
 | `AGENT_FALLBACK_MODEL` | Model dự phòng và key tương ứng. Để trống nếu tắt fallback.                   |
 
-Tạo role/schema và cấp quyền cho lần migration đầu theo [System Local Integration](https://github.com/TNTD-dev/vingo-backend/blob/develop/docs/system/SYSTEM_DEPLOYMENT.md#local-integration).
+Tạo role/schema và cấp quyền cho lần migration đầu theo [System Local Integration](https://github.com/TNTD-dev/vingo-backend/blob/develop/docs/system/SYSTEM_DEPLOYMENT.md#local-integration) (hoặc chạy `scripts/local_agent_role.sql`).
 
 ### 2. Migrate and Start
 

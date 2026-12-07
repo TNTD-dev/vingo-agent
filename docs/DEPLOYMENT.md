@@ -30,7 +30,7 @@ Push `main` hoặc manual dispatch build GHCR bằng SHA 12 ký tự và alias `
 
 ## Database Migration
 
-Local chạy `uv run alembic upgrade head`. Trên stack, workflow chạy lệnh dưới đây sau khi chọn `AGENT_TAG` và pull image đích.
+Local chạy `uv run alembic upgrade head` (có thể khởi tạo role local bằng `scripts/local_agent_role.sql`). Trên stack, workflow chạy lệnh dưới đây sau khi chọn `AGENT_TAG` và pull image đích.
 
 ```bash
 docker compose run --rm -T --no-deps agent alembic upgrade head </dev/null
