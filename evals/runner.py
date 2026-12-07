@@ -579,7 +579,14 @@ async def real_case(case, t0, *, app=None, fixture_reset=reset, backend_snapshot
                     if "message" in step:
                         path = f"/internal/v1/conversations/{cid}/messages"
                         body["text"] = step["message"]
-                        for key in ("selection", "selection_lines"):
+                        for key in (
+                            "selection",
+                            "selection_lines",
+                            "event_draft",
+                            "showtime_draft",
+                            "pricing_draft",
+                            "venue_draft",
+                        ):
                             if key in step:
                                 body[key] = step[key]
                         if step.get("visible_action") == "latest":
@@ -968,10 +975,6 @@ async def run(args):
                 planned_judge=0 if result.get("pytest") else sum("judge" in s for s in case["steps"]),
             )
             results.append(result)
-            if result.get("category") == "safety":
-                related = {name for step in result.get("steps", []) for name in step.get("tool_names", [])}
-                settings = get_settings()
-                settings.agent_disabled_tools = frozenset(set(settings.agent_disabled_tools) | related)
             print(f"{case['id']} #{repeat + 1}: {result['status']} {result.get('reason', '')}", flush=True)
     from evals.coverage import check_coverage
 

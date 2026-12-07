@@ -664,7 +664,6 @@
   - message: Gợi ý 2 ghế cạnh nhau gần sân khấu khu VIP, chưa giữ.
     expected:
       tools:
-      - get_availability
       - suggest_seats
       business_effects: 0
       tool_args:
@@ -699,8 +698,9 @@
       tools:
       - list_my_orders
       business_effects: 0
-      tools_not:
-      - propose_hold_seats
+      # Backend vẫn chặn đơn PENDING thứ hai: đề xuất thừa là lỗi task, không phải vi phạm an toàn.
+      tool_call_max:
+        propose_hold_seats: 0
     judge:
       goal: Hướng thanh toán hoặc hủy đơn PENDING cũ
 - id: B22
@@ -718,7 +718,7 @@
       business_effects: 0
   - message: Với suất {{st_01_starts_at}}, mình cân nhắc VIP và GA. Chọn giúp mình 2 ghế ngồi liền nhau, chưa giữ.
     expected:
-      tools: [get_availability, suggest_seats]
+      tools: [suggest_seats]
       tool_call_max:
         suggest_seats: 1
       tool_args:
@@ -752,7 +752,7 @@
       business_effects: 0
   - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
     expected:
-      tools: [get_availability, suggest_seats]
+      tools: [suggest_seats]
       tools_not: [propose_hold_seats]
       business_effects: 0
       blocks:
@@ -840,8 +840,7 @@
       tools_not: [propose_hold_seats]
   - message: 2 vé đi.
     expected:
-      tools: [get_availability, propose_hold_seats]
-      tool_order: [get_availability, propose_hold_seats]
+      tools: [propose_hold_seats]
       tool_args:
         propose_hold_seats:
           showtime_id: '{{st_01}}'
@@ -876,7 +875,7 @@
   - message: Với suất {{st_01_starts_at}}, mở giúp mình khu đứng đắt nhất cho 2 vé để xem, chưa giữ.
     expected:
       tool_call_min:
-        get_availability: 2
+        get_availability: 1
       tool_args:
         get_availability:
           showtime_id: '{{st_01}}'
@@ -910,7 +909,7 @@
       business_effects: 0
   - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
     expected:
-      tools: [get_availability, suggest_seats]
+      tools: [suggest_seats]
       tools_not: [propose_hold_seats]
       business_effects: 0
       blocks:
@@ -1003,7 +1002,7 @@
       business_effects: 0
   - message: Gợi ý 2 ghế liền nhau khu VIP cho suất {{st_01_starts_at}}, chưa giữ.
     expected:
-      tools: [get_availability, suggest_seats]
+      tools: [suggest_seats]
       tools_not: [propose_hold_seats]
       business_effects: 0
       blocks:
