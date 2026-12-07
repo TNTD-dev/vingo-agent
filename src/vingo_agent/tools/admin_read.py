@@ -570,7 +570,7 @@ async def admin_list_orders(
     cursor: str | None = None,
     limit: PageLimit = 10,
 ) -> dict:
-    """Tra đơn bằng mã; email/SĐT và NEEDS_REVIEW dùng Admin Portal theo KAN-210. → adminListOrders"""
+    """Tra đơn bằng mã; email/SĐT và NEEDS_REVIEW dùng Admin Portal. → adminListOrders"""
     operation = "adminListOrders"
     try:
         _operations_admin(ctx)

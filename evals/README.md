@@ -1,4 +1,4 @@
-# Eval V2.3 — KAN-196
+# Eval V2.3
 
 ```sh
 uv run python -m evals.runner --mode pytest
@@ -25,7 +25,7 @@ Env cho Real (export trong shell; provider phải thấy key trong process):
 - `EVAL_ALLOW_RESET=1`: cho phép reset dữ liệu; runner vẫn chặn host/DB production, URL không có dấu hiệu test/local.
 - `AGENT_TOKEN_SECRET` (cùng giá trị với backend test, tối thiểu 32 byte ngẫu nhiên), `AGENT_MODEL`, key provider tương ứng (`OPENAI_API_KEY`, …).
 - `EVAL_JUDGE_MODEL`: model riêng cho Judge, cùng key provider tương ứng. Dùng `openai:gpt-6.1-sol`
-  (khác model agent để tránh tự chấm; ~120 lời gọi mỗi lần chạy đủ, cỡ 1 USD). Đổi model Judge thì phải hiệu chỉnh lại.
+  (khác model agent để tránh tự chấm; ~270 lời gọi cho 90 bước có Judge khi chạy đủ `--repeats 3`). Đổi model Judge thì phải hiệu chỉnh lại.
 
 Reset xóa dữ liệu public của DB backend test (giữ Flyway history) và toàn bộ hội thoại schema agent.
 Runner chạy tuần tự; không chạy hai process trên cùng DB fixture. DB user eval phải chỉ có quyền trên DB test riêng.

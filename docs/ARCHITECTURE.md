@@ -88,7 +88,7 @@ Các route sau dùng prefix `/internal/v1` và Bearer agent token do Backend t�
 | --- | --- |
 | `POST /conversations` | Tạo conversation cho owner/role từ token. Trả `201` với `conversation_id` và `role`. |
 | `GET /conversations/{id}` | Kiểm ownership và role, trả history theo `seq` và pending action còn hạn. Có thể đối soát các execution chưa rõ trước khi trả. |
-| `POST /conversations/{id}/messages` | `command_id` và `text` bắt buộc. Hỗ trợ `selection`, `visible_action`, `upload_ids` và một draft Admin. Thành công stream SSE. |
+| `POST /conversations/{id}/messages` | `command_id` và `text` bắt buộc. Hỗ trợ `selection`, `selection_lines`, `visible_action`, `upload_ids` và một draft Admin. Thành công stream SSE. |
 | `POST /actions/{id}/confirm` | `command_id`, `version`, tùy action có `buyer` hoặc `confirm_phrase`. Trả SSE từ execution hoặc refusal theo protocol. |
 | `POST /actions/{id}/reject` | Nhận `command_id`, `version`. Trả JSON state của action; service kiểm ownership, role và version. |
 | `GET /turns/{id}` | Trả `turn_id`, `state`, text và blocks đã lưu. Dùng khi cần đọc kết quả cuối. |
@@ -169,7 +169,7 @@ Lặp `command_id` cùng payload sau khi turn đã kết thúc có thể tái d�
 
 - `buyer.md` định hướng tìm sự kiện, chọn suất/khu, xác nhận giữ chỗ, thanh toán và tra đơn/vé. `admin.md` định hướng đọc báo cáo và các bước venue/event/showtime/pricing bằng form và tool. Việc mở quyền ở runtime do registry và service quyết định. Hai file trong `src/vingo_agent/prompts/` là dữ liệu ứng dụng mà `load_prompt` đọc lúc chạy.
 - Context builder chuyển summary và lịch sử thành model messages, giữ các cặp tool call/result hợp lệ. Nó thêm thời gian `Asia/Ho_Chi_Minh`, pending action, kết quả chưa thấy, form đang mở và text đã xử lý.
-- Form Admin được validate thành draft typed. Context cho model có chỉ dẫn về loại form; code giữ dữ liệu draft để tool dựng request. Selection chỉ dùng ID đã được ghi nhận trong `resource_ref`. ID không khớp bị bỏ qua kèm notice.
+- Form Admin được validate thành draft typed. Context cho model có chỉ dẫn về loại form; code giữ dữ liệu draft để tool dựng request. `selection` kiểm ID theo `resource_ref` đã ghi nhận (ID không khớp bị bỏ qua kèm notice); riêng `selection_lines` ghi nhận ID khu/ghế từ sơ đồ vào `resource_ref` và được đối chiếu lại qua Backend trong `propose_hold_seats`.
 - Context compaction chạy trước model và có thể chạy lại khi hội thoại tăng trong loop. Summary lưu `covered_through_seq`, cung cấp ngữ cảnh cũ cho lượt sau. Những gì được gọi là caching trong triển khai gồm settings/engine cache trong process và summary trong PostgreSQL; không có service cache tool độc lập.
 
 ## Tools, Guardrails & Authorization
@@ -299,7 +299,7 @@ TTL proposal giữ chỗ mặc định 5 phút, import layout 30 phút và đa s
 
 Transaction SQLAlchemy ngắn và release connection trước lời gọi LLM/Backend. Conversation lease là hàng dữ liệu PostgreSQL, còn message sequence cấp dưới row lock conversation. Result cuối và projection phục vụ replay. Form buyer chỉ đi qua execution request; dữ liệu thanh toán được dựng thành block cho Web. UI có thể đọc lại block cuối qua hội thoại. Dữ liệu hội thoại không có dịch vụ memory/vector store riêng.
 
-Upload chat giữ byte SVG tối đa 1 giờ, quota 8 upload còn hạn mỗi owner. Một message gửi tối đa 4 upload ID và phải thuộc cùng owner. `save_upload` dọn upload hết hạn khi có upload mới; đọc luôn kiểm hạn. Hệ thống quản lý layout đã commit ở Backend catalog, không dùng `chat_upload` như kho file chính thức.
+Upload chat giữ byte SVG tối đa 1 giờ, quota 8 upload còn hạn mỗi owner; nếu owner tải lại cùng nội dung SVG đang còn hạn thì hệ thống trả về `upload_id` cũ và không tính thêm quota. Một message gửi tối đa 4 upload ID và phải thuộc cùng owner. `save_upload` dọn upload hết hạn khi có upload mới; đọc luôn kiểm hạn. Hệ thống quản lý layout đã commit ở Backend catalog, không dùng `chat_upload` như kho file chính thức.
 
 ## Data Architecture & Caching
 
