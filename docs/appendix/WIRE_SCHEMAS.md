@@ -94,10 +94,11 @@ Mỗi dòng gửi đúng một trong `seat_ids` và `quantity`. Gửi cả hai k
 | `lng` | `number` hoặc `null` | Không | Mặc định `null`<br>anyOf #1 (Min `-180`<br>Max `180`) | — |
 | `layout_name` | `string` | Có | Min length `1`<br>Max length `200` | — |
 | `layout_type` | `string` | Có | Giá trị `["FOOTBALL", "CONCERT"]` | — |
+| `seat_map_types` | `array` · `string` hoặc `null` | Không | Mặc định `null`<br>anyOf #1 (Max items `3`, phần tử `["FOOTBALL", "CONCERT"]`) | Chỉ định loại cho từng sơ đồ khu khi nhập kèm nhiều tệp SVG. |
 
 ### VisibleAction
 
-Thẻ ConfirmAction đang hiện trên web; điều kiện để confirm/reject bằng tin nhắn (V2.3 mục 4.5).
+Thẻ ConfirmAction đang hiện trên web; điều kiện để confirm/reject bằng tin nhắn.
 
 | Field | Type | Required | Constraints | Description |
 | --- | --- | --- | --- | --- |
@@ -633,6 +634,8 @@ Chỉ dựng từ kết quả thực thi createPayment; URL không bao giờ và
 | `svg_id` | `string` | Có | — | — |
 
 ### ZoneAvailability
+
+Giữ lại để đọc dữ liệu lịch sử hội thoại cũ; khi chạy thật `get_availability` dựng block [`SeatMap`](#seatmap).
 
 | Field | Type | Required | Constraints | Description |
 | --- | --- | --- | --- | --- |

@@ -223,7 +223,7 @@ Một khu trong đơn nhiều khu: khu ngồi gửi đủ seat_ids (số ghế =
 | Field | Type | Required | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `zone_id` | `string (uuid)` | Có | — | UUID khu. |
-| `quantity` | `integer` | Có | Min `1` | Số vé của khu đầu. Với khu ngồi phải bằng số seat ID. |
+| `quantity` | `integer` | Có | Min `1` | Số vé của khu bổ sung trong `more_zones`. Với khu ngồi phải bằng số seat ID. |
 | `seat_ids` | `array` · `string (uuid)` hoặc `null` | Không | Mặc định `null` | Tập ghế đã chọn của khu ngồi. Bỏ trường này cho khu đứng. |
 
 ### Buyer propose_create_payment
@@ -278,7 +278,7 @@ Phải là tool đầu tiên của lượt. Câu mơ hồ thì hỏi lại, khô
 
 - **Backend operation** · Do proposal đang hiển thị quyết định.
 - **Model data** · [`ConfirmOutput`](TOOL_OUTPUT_SCHEMAS.md#confirmoutput)
-- **UI block** · [`ActionResult`](WIRE_SCHEMAS.md#actionresult), [`OrderSummary`](WIRE_SCHEMAS.md#ordersummary), [`PaymentLink`](WIRE_SCHEMAS.md#paymentlink), [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction), [`PublishCheck`](WIRE_SCHEMAS.md#publishcheck), [`ShowtimeDraftForm`](WIRE_SCHEMAS.md#showtimedraftform), [`EventPricingForm`](WIRE_SCHEMAS.md#eventpricingform). Block bổ sung tùy operation và trạng thái thực thi.
+- **UI block** · [`ActionResult`](WIRE_SCHEMAS.md#actionresult), [`OrderSummary`](WIRE_SCHEMAS.md#ordersummary), [`PaymentLink`](WIRE_SCHEMAS.md#paymentlink), [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction). Block bổ sung tùy operation và trạng thái thực thi.
 
 **Runtime rules** · Phải là tool call đầu, khớp ID/version của thẻ, và không yêu cầu nhập form hoặc phrase qua UI.
 
@@ -633,7 +633,7 @@ Nhật ký thao tác an toàn, không before/after; entity_id cần entity và R
 | `district` | `string` hoặc `null` | Không | Mặc định `null` | Quận hoặc huyện của sân. |
 | `lat` | `number` hoặc `null` | Không | Mặc định `null`<br>anyOf #1 (Min `-90`<br>Max `90`) | Vĩ độ của sân. |
 | `lng` | `number` hoặc `null` | Không | Mặc định `null`<br>anyOf #1 (Min `-180`<br>Max `180`) | Kinh độ của sân. |
-| `rules` | `string` hoặc `null` | Không | Mặc định `null` | Điều kiện nghiệp vụ của sự kiện. |
+| `rules` | `string` hoặc `null` | Không | Mặc định `null` | Nội quy sân. |
 
 ### Admin propose_update_event
 
@@ -858,7 +858,7 @@ Phải là tool đầu tiên của lượt. Câu mơ hồ thì hỏi lại, khô
 
 - **Backend operation** · Do proposal đang hiển thị quyết định.
 - **Model data** · [`ConfirmOutput`](TOOL_OUTPUT_SCHEMAS.md#confirmoutput)
-- **UI block** · [`ActionResult`](WIRE_SCHEMAS.md#actionresult), [`OrderSummary`](WIRE_SCHEMAS.md#ordersummary), [`PaymentLink`](WIRE_SCHEMAS.md#paymentlink), [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction), [`PublishCheck`](WIRE_SCHEMAS.md#publishcheck), [`ShowtimeDraftForm`](WIRE_SCHEMAS.md#showtimedraftform), [`EventPricingForm`](WIRE_SCHEMAS.md#eventpricingform). Block bổ sung tùy operation và trạng thái thực thi.
+- **UI block** · [`ActionResult`](WIRE_SCHEMAS.md#actionresult), [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction), [`PublishCheck`](WIRE_SCHEMAS.md#publishcheck), [`ShowtimeDraftForm`](WIRE_SCHEMAS.md#showtimedraftform), [`EventPricingForm`](WIRE_SCHEMAS.md#eventpricingform). Block bổ sung tùy operation và trạng thái thực thi.
 
 **Runtime rules** · Phải là tool call đầu, khớp ID/version của thẻ, và không yêu cầu nhập form hoặc phrase qua UI.
 
@@ -932,7 +932,7 @@ Khi admin đã điền form, code dùng dữ liệu từ form. Sân mới chưa 
 - **Model data** · [`ProposalOutput`](TOOL_OUTPUT_SCHEMAS.md#proposaloutput)
 - **UI block** · [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction), [`VenueImportPreview`](WIRE_SCHEMAS.md#venueimportpreview). Preview được dựng riêng khi đã chạy bước kiểm tra dữ liệu nhập.
 
-**Runtime rules** · Dùng `overview_id` với `venue_id` đã biết và tối thiểu một file. Không có `overview_id` thì cần tối thiểu hai file. Tool tạo hoặc chỉnh draft nhập, upload và preview trước khi lưu proposal.
+**Runtime rules** · Dùng `overview_id` với `venue_id` đã biết và tối thiểu một file. Không có `overview_id` thì cần tối thiểu hai file. Khi có `venue_draft` từ form, `upload_ids` phải giữ đúng thứ tự (`OVERVIEW` trước, sau đó các `SEAT_LAYOUT`), và nếu truyền `seat_map_types` thì số phần tử phải bằng `len(upload_ids) - 1`. Tool tạo hoặc chỉnh draft nhập, upload và preview trước khi lưu proposal.
 
 **Input** · `object` · Additional properties `false`
 
@@ -1103,7 +1103,7 @@ Nói ngắn cách gán đã điền trong form sau khi tool thành công.
 - **Model data** · [`ProposalOutput`](TOOL_OUTPUT_SCHEMAS.md#proposaloutput)
 - **UI block** · [`ConfirmAction`](WIRE_SCHEMAS.md#confirmaction)
 
-**Runtime rules** · Pricing draft trong context có thể cung cấp cấu hình từ form. Khi dùng tham số tự nhiên, rules được đối chiếu với khu của layout và tên tier. Các bước mutation thực thi sau confirm và có thể hoàn tất một phần.
+**Runtime rules** · Tool chỉ nhận `event_id` và bắt buộc dùng `pricing_draft` đã gửi qua context của đúng sự kiện đó (thiếu hoặc lệch `event_id` trả `FORM_REQUIRED`); tham số ngôn ngữ tự nhiên và `zone_rules` thuộc về `start_event_pricing`. Các bước mutation thực thi sau confirm và có thể hoàn tất một phần.
 
 **Input** · `object` · Additional properties `false`
 

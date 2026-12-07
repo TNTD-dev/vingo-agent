@@ -100,7 +100,7 @@ Mọi dòng Admin dưới đây không gửi `Idempotency-Key` tới Backend the
 | `UPDATE_ZONE_PRICES` / `propose_update_zone_prices` | `PUT /admin/events/{event_id}/zone-prices` | `RETRY` | Đối chiếu assignment hạng theo khu trước và sau. |
 | `UPDATE_ZONE_SALES` / `propose_update_zone_sales` | `PATCH /admin/events/{event_id}/zones/sales` | `RETRY` | Đọc lại state gồm layout/khu và tập zone tắt bán. Chỉ gửi lại nếu snapshot còn phù hợp. |
 | `UPDATE_EVENT_VISIBILITY` / `propose_update_event_visibility` | `PUT /admin/events/{event_id}/visibility` | `RETRY` | Đối chiếu visibility và trạng thái hiện tại. |
-| `UPDATE_EVENT_PRICING` / `propose_event_pricing` | `putPriceTiers`, `putZonePrices`, `updateZoneSales` theo step | `NONE` | Multi-step workflow, kiểm snapshot rồi chạy các mutation cần thiết. Xem `completed_steps` và kiểm dữ liệu Backend sau lỗi. |
+| `UPDATE_EVENT_PRICING` / `propose_event_pricing` | `putPriceTiers`, `putZonePrices`, `updateZoneSales` theo step | `NONE` | Multi-step workflow, kiểm snapshot rồi chạy các mutation cần thiết; sau khi xong có thể dựng `PublishCheck` hoặc gợi ý `ConfirmAction` cho `PUBLISH_EVENT`. Xem `completed_steps` và kiểm dữ liệu Backend sau lỗi. |
 | `CANCEL_EVENT` / `propose_cancel_event` | `POST /admin/events/{event_id}/cancel` | `READ` | Precheck snapshot, nút cần phrase khớp. Sau response mơ hồ đọc event, chỉ chốt khi `CANCELLED`. |
 | `CANCEL_SHOWTIME` / `propose_cancel_showtime` | `POST /admin/showtimes/{showtime_id}/cancel` | `READ` | Precheck suất và event, nút cần phrase khớp. Tra lại state của đúng suất. |
 | `BLOCK_SEATS` / `propose_block_seats` | `POST /admin/showtimes/{showtime_id}/seats/block` | `RETRY` | Gửi cùng danh sách ghế. Backend kiểm toàn bộ và bỏ qua hàng đã đúng trạng thái đích. |
